@@ -1,8 +1,15 @@
-import type { RestaurantSubscription, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import {
+  SubscriptionPlan,
+  SubscriptionStatus,
+  type RestaurantSubscription,
+} from '@prisma/client';
 
 import { db } from '@/lib/db';
 import { syncPlanQuotaLocks } from '@/lib/entitlements/sync-plan-quota-locks';
+import { isPayPalNetworkError } from '@/lib/paypal-network';
+import { isPayPalConfigured } from '@/lib/paypal-server';
 import {
+  activatePayPalSubscription,
   syncPayPalSubscriptionFromAdmin,
   type PayPalAdminSyncResult,
 } from '@/lib/paypal-subscriptions';
@@ -25,6 +32,8 @@ export type AdminSubscriptionPatch = {
   customSelectedModules?: string[];
   /** Manual unlock for Free plan registration fee. */
   registrationFeePaid?: boolean;
+  /** SaaS billing interval when activating / changing plan. */
+  billingInterval?: 'monthly' | 'yearly' | null;
 };
 
 export type AdminSubscriptionUpdateResult = {
@@ -111,6 +120,27 @@ export async function applyAdminSubscriptionUpdate(
             registrationFeePaidAt: null,
           };
 
+  /** Activating clears owner-requested cancel and turns renewals back on. */
+  const activating = patch.status === SubscriptionStatus.ACTIVE;
+  const ownerCancelPending = Boolean(
+    existing?.cancelRequestedAt || existing?.autoRenew === false
+  );
+  const activationResetPatch = activating
+    ? {
+        cancelRequestedAt: null,
+        refundRequestedAt: null,
+        autoRenew: true,
+        refundedAt: null,
+        refundAmount: null,
+        refundCurrency: null,
+      }
+    : {};
+
+  const billingIntervalPatch =
+    patch.billingInterval === undefined
+      ? {}
+      : { billingInterval: patch.billingInterval };
+
   const subscription = await db.restaurantSubscription.upsert({
     where: { restaurantId },
     create: {
@@ -127,6 +157,8 @@ export async function applyAdminSubscriptionUpdate(
       registrationFeePaid: patch.registrationFeePaid ?? false,
       registrationFeePaidAt:
         patch.registrationFeePaid === true ? new Date() : null,
+      billingInterval: patch.billingInterval ?? null,
+      cancelRequestedAt: null,
     },
     update: {
       plan: patch.plan,
@@ -136,6 +168,8 @@ export async function applyAdminSubscriptionUpdate(
       notes: patch.notes === undefined ? undefined : patch.notes,
       ...(patch.agreedPrice !== undefined ? { agreedPrice: patch.agreedPrice } : {}),
       ...registrationFeePatch,
+      ...billingIntervalPatch,
+      ...activationResetPatch,
       customSelectedModules,
       ...(periodChanged
         ? { adminPeriodEndAt: currentPeriodEnd }
@@ -171,6 +205,36 @@ export async function applyAdminSubscriptionUpdate(
       previousStatus: existing?.status ?? patch.status,
       nextStatus: patch.status,
     });
+
+    // Owner cancel keeps ACTIVE + autoRenew false; re-activate PayPal renewals.
+    if (
+      activating &&
+      patch.plan !== SubscriptionPlan.FREE &&
+      ownerCancelPending &&
+      isPayPalConfigured() &&
+      subscription.paypalSubscriptionId
+    ) {
+      try {
+        await activatePayPalSubscription(
+          subscription.paypalSubscriptionId,
+          'Reactivated by platform admin after plan activation'
+        );
+        paypal.messages.push(
+          'Owner cancellation cleared; PayPal subscription reactivated for renewals.'
+        );
+      } catch (e) {
+        if (isPayPalNetworkError(e)) {
+          paypal.messages.push(
+            'Owner cancellation cleared locally; PayPal could not be reached to reactivate.'
+          );
+        } else {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (!msg.includes('SUBSCRIPTION_STATUS_INVALID')) {
+            paypal.messages.push(`PayPal reactivate: ${msg}`);
+          }
+        }
+      }
+    }
 
     if (periodChanged) {
       const periodMsg = await syncPayPalAfterAdminPeriodChange({

@@ -292,13 +292,38 @@ async function resolvePlanFromCatalog(
 ): Promise<SubscriptionPlan> {
   if (!planId) return fallback;
   const row = await db.subscriptionCatalog.findFirst({
-    where: { paypalPlanId: planId },
+    where: {
+      OR: [{ paypalPlanId: planId }, { paypalYearlyPlanId: planId }],
+    },
     select: { plan: true },
   });
   return row?.plan ?? fallback;
 }
 
-/** Sync PayPal subscription state into RestaurantSubscription + optional payment row. */
+async function resolveBillingIntervalForPayPalPlan(
+  paypalPlanId: string | null,
+  plan: SubscriptionPlan
+): Promise<BillingInterval> {
+  if (!paypalPlanId) return 'monthly';
+  const catalog = await db.subscriptionCatalog.findUnique({
+    where: { plan },
+    select: { paypalYearlyPlanId: true },
+  });
+  if (
+    catalog?.paypalYearlyPlanId &&
+    paypalPlanId === catalog.paypalYearlyPlanId
+  ) {
+    return 'yearly';
+  }
+  return 'monthly';
+}
+
+function paypalTxnIdFromIdempotencyKey(key: string | undefined): string | null {
+  if (!key) return null;
+  const match = key.match(/^paypal_sub_txn:(.+)$/);
+  return match?.[1] ?? null;
+}
+
 export async function syncRestaurantSubscriptionFromPayPal(opts: {
   restaurantId: string;
   paypalSubscriptionId: string;
@@ -310,10 +335,14 @@ export async function syncRestaurantSubscriptionFromPayPal(opts: {
   };
   /** When true, always apply PayPal next billing (e.g. after a successful payment). */
   forcePeriodFromPayPal?: boolean;
+  billingInterval?: BillingInterval;
 }) {
   const details = await getPayPalSubscriptionDetails(opts.paypalSubscriptionId);
   const plan = await resolvePlanFromCatalog(details.planId, opts.plan);
   const status = mapPayPalStatusToDb(details.status);
+  const billingInterval =
+    opts.billingInterval ??
+    (await resolveBillingIntervalForPayPalPlan(details.planId, plan));
   const existing = await db.restaurantSubscription.findUnique({
     where: { restaurantId: opts.restaurantId },
     select: {
@@ -366,6 +395,7 @@ export async function syncRestaurantSubscriptionFromPayPal(opts: {
         currentPeriodEnd: periodEnd,
         paypalSubscriptionId: opts.paypalSubscriptionId,
         paypalPlanId: details.planId,
+        billingInterval,
         autoRenew: true,
         adminPeriodEndAt: null,
         registrationFeePaid:
@@ -384,6 +414,7 @@ export async function syncRestaurantSubscriptionFromPayPal(opts: {
         ...periodPatch,
         paypalSubscriptionId: opts.paypalSubscriptionId,
         paypalPlanId: details.planId ?? undefined,
+        billingInterval,
       },
       select: { id: true },
     });
@@ -408,6 +439,9 @@ export async function syncRestaurantSubscriptionFromPayPal(opts: {
             periodStart,
             periodEnd,
             notes: opts.recordPayment.idempotencyKey,
+            paypalTransactionId: paypalTxnIdFromIdempotencyKey(
+              opts.recordPayment.idempotencyKey
+            ),
           },
         });
       }
@@ -452,6 +486,74 @@ export async function revisePayPalSubscriptionPlan(opts: {
   const approvalUrl =
     json.links?.find((l) => l.rel === 'approve')?.href ?? null;
   return { approvalRequired: Boolean(approvalUrl), approvalUrl };
+}
+
+/**
+ * Partial/full refund of a PayPal subscription sale (v1 payments sale refund).
+ * Transaction ids come from Billing subscription transactions API.
+ */
+export async function refundPayPalSale(opts: {
+  transactionId: string;
+  amount: number;
+  currency: string;
+  note?: string;
+}): Promise<{ id: string | null }> {
+  const config = getPayPalPlatformConfig();
+  const token = await getPayPalAccessToken();
+  const value = Math.max(0, opts.amount).toFixed(2);
+  const currency = opts.currency.toUpperCase();
+
+  const res = await fetch(
+    `${config.baseUrl}/v1/payments/sale/${encodeURIComponent(opts.transactionId)}/refund`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        amount: {
+          total: value,
+          currency,
+        },
+        ...(opts.note ? { description: opts.note } : {}),
+      }),
+      cache: 'no-store',
+    }
+  );
+
+  if (!res.ok) {
+    // Some subscription captures use v2 captures API instead of v1 sales.
+    const captureRes = await fetch(
+      `${config.baseUrl}/v2/payments/captures/${encodeURIComponent(opts.transactionId)}/refund`,
+      {
+        method: 'POST',
+        headers: {
+          ...authHeaders(token),
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          amount: {
+            value,
+            currency_code: currency,
+          },
+          ...(opts.note ? { note_to_payer: opts.note } : {}),
+        }),
+        cache: 'no-store',
+      }
+    );
+    if (!captureRes.ok) {
+      const text = await captureRes.text().catch(() => '');
+      const saleText = await res.text().catch(() => '');
+      throw new Error(
+        `PayPal refund failed (sale ${res.status}: ${saleText.slice(0, 200)}; capture ${captureRes.status}: ${text.slice(0, 200)})`
+      );
+    }
+    const captureJson = (await captureRes.json().catch(() => ({}))) as {
+      id?: string;
+    };
+    return { id: captureJson.id ?? null };
+  }
+
+  const json = (await res.json().catch(() => ({}))) as { id?: string };
+  return { id: json.id ?? null };
 }
 
 export async function cancelPayPalSubscription(
@@ -745,10 +847,12 @@ export async function attemptSubscriptionAutoRenewal(
   const config = getPayPalPlatformConfig();
   const currency = config.currency.toUpperCase();
   const isYearly =
-    Boolean(catalog.paypalYearlyPlanId) &&
-    sub.paypalPlanId === catalog.paypalYearlyPlanId;
+    sub.billingInterval === 'yearly' ||
+    (Boolean(catalog.paypalYearlyPlanId) &&
+      sub.paypalPlanId === catalog.paypalYearlyPlanId);
+  const billingInterval: BillingInterval = isYearly ? 'yearly' : 'monthly';
   const amountMajor = resolveCatalogFinalAmount({
-    interval: isYearly ? 'yearly' : 'monthly',
+    interval: billingInterval,
     price: catalog.price,
     yearlyPrice: catalog.yearlyPrice,
     monthlyDiscountEnabled: catalog.monthlyDiscountEnabled,
@@ -791,6 +895,8 @@ export async function attemptSubscriptionAutoRenewal(
         currency: txn.currency || currency,
         idempotencyKey,
         previousPeriodEnd: sub.currentPeriodEnd,
+        billingInterval,
+        paypalTransactionId: txn.id,
       });
     }
 
@@ -820,6 +926,7 @@ export async function attemptSubscriptionAutoRenewal(
         idempotencyKey: `paypal_next_billing:${details.nextBillingTime.toISOString()}`,
         previousPeriodEnd: sub.currentPeriodEnd,
         paypalNextBilling: details.nextBillingTime,
+        billingInterval,
       });
     }
 
@@ -851,6 +958,8 @@ export async function attemptSubscriptionAutoRenewal(
           currency: freshTxn?.currency || currency,
           idempotencyKey,
           previousPeriodEnd: sub.currentPeriodEnd,
+          billingInterval,
+          paypalTransactionId: freshTxn?.id ?? null,
         });
       }
     }

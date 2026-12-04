@@ -4,9 +4,26 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { ArrowUpRight, CreditCard, Loader2, RefreshCw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Ban,
+  CreditCard,
+  Loader2,
+  RefreshCw,
+  Undo2,
+} from 'lucide-react';
 import Link from 'next/link';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -34,6 +51,19 @@ type BillingDto = {
   paypalSubscriptionId: string | null;
   paypalStatus: string | null;
   customSelectedModules: string[];
+  billingInterval: 'monthly' | 'yearly' | null;
+  cancelRequestedAt: string | null;
+  refundRequestedAt: string | null;
+  refundedAt: string | null;
+  refundAmount: number | null;
+  refundCurrency: string | null;
+  canCancel: boolean;
+  canRefund: boolean;
+  refundPreviewAmount: number | null;
+  refundPreviewCurrency: string | null;
+  refundPreviewMonths: number | null;
+  refundExpectedBy: string | null;
+  refundAccessEndsAt: string | null;
   recentPayments: Array<{
     id: string;
     amount: number;
@@ -115,6 +145,10 @@ export function RestaurantBillingCard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingAutoRenew, setSavingAutoRenew] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [refunding, setRefunding] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [refundDialogOpen, setRefundDialogOpen] = useState(false);
   const [billing, setBilling] = useState<BillingDto | null>(null);
 
   const loadBilling = useCallback(async (refresh = false) => {
@@ -175,6 +209,7 @@ export function RestaurantBillingCard() {
             : t('settings.cards.billing.autoRenewDisabled')
         );
       }
+      await loadBilling();
     } catch {
       setBilling((prev) =>
         prev ? { ...prev, autoRenew: previous } : prev
@@ -184,6 +219,91 @@ export function RestaurantBillingCard() {
       setSavingAutoRenew(false);
     }
   }
+
+  async function confirmCancel() {
+    if (!billing?.canCancel) return;
+    setCancelDialogOpen(false);
+    setCanceling(true);
+    try {
+      const res = await axios.post<{
+        data: {
+          accessEndsAt?: string;
+          message?: string | null;
+        };
+      }>('/api/restaurant/billing/cancel');
+      await loadBilling();
+      if (res.data.data.message) {
+        toast.success(res.data.data.message);
+      } else {
+        toast.success(
+          t('settings.cards.billing.cancelSuccess', {
+            date: formatDate(res.data.data.accessEndsAt ?? null),
+            defaultValue: 'Subscription canceled. Access until {{date}}.',
+          })
+        );
+      }
+    } catch (err) {
+      const msg =
+        axios.isAxiosError(err) &&
+        typeof err.response?.data?.error === 'string'
+          ? err.response.data.error
+          : t('settings.cards.billing.cancelFailed', {
+              defaultValue: 'Could not cancel subscription.',
+            });
+      toast.error(msg);
+    } finally {
+      setCanceling(false);
+    }
+  }
+
+  async function confirmRefund() {
+    if (!billing?.canRefund) return;
+    setRefundDialogOpen(false);
+    setRefunding(true);
+    try {
+      const res = await axios.post<{
+        data: {
+          message?: string | null;
+          expectedRefundBy?: string | null;
+        };
+      }>('/api/restaurant/billing/refund');
+      await loadBilling();
+      toast.success(
+        res.data.data.message ??
+          t('settings.cards.billing.refundSuccess', {
+            date: formatDate(res.data.data.expectedRefundBy ?? null),
+            defaultValue:
+              'Refund request submitted. Expected by {{date}}.',
+          })
+      );
+    } catch (err) {
+      const msg =
+        axios.isAxiosError(err) &&
+        typeof err.response?.data?.error === 'string'
+          ? err.response.data.error
+          : t('settings.cards.billing.refundFailed', {
+              defaultValue: 'Could not process refund.',
+            });
+      toast.error(msg);
+    } finally {
+      setRefunding(false);
+    }
+  }
+
+  const refundAmountLabel =
+    billing?.refundPreviewAmount != null
+      ? `${billing.refundPreviewCurrency ?? 'EUR'} ${Number(
+          billing.refundPreviewAmount
+        ).toFixed(2)}`
+      : billing?.refundAmount != null
+        ? `${billing.refundCurrency ?? 'EUR'} ${Number(
+            billing.refundAmount
+          ).toFixed(2)}`
+        : '';
+
+  const refundExpectedByLabel = formatDate(
+    billing?.refundExpectedBy ?? null
+  );
 
   const hasPayPal = Boolean(billing?.paypalSubscriptionId);
   const hasPlan = Boolean(billing?.plan);
@@ -277,6 +397,76 @@ export function RestaurantBillingCard() {
               </dt>
               <dd>{formatDate(billing?.currentPeriodEnd ?? null)}</dd>
             </div>
+            {billing?.billingInterval ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">
+                  {t('settings.cards.billing.intervalLabel', {
+                    defaultValue: 'Billing interval',
+                  })}
+                </dt>
+                <dd className="font-medium">
+                  {billing.billingInterval === 'yearly'
+                    ? t('settings.cards.billing.intervalYearly', {
+                        defaultValue: 'Yearly',
+                      })
+                    : t('settings.cards.billing.intervalMonthly', {
+                        defaultValue: 'Monthly',
+                      })}
+                </dd>
+              </div>
+            ) : null}
+            {billing?.cancelRequestedAt ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">
+                  {t('settings.cards.billing.cancelRequestedLabel', {
+                    defaultValue: 'Cancel requested',
+                  })}
+                </dt>
+                <dd>{formatDate(billing.cancelRequestedAt)}</dd>
+              </div>
+            ) : null}
+            {billing?.refundRequestedAt && !billing?.refundedAt ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">
+                  {t('settings.cards.billing.refundRequestedLabel', {
+                    defaultValue: 'Refund requested',
+                  })}
+                </dt>
+                <dd className="text-right font-medium">
+                  {refundAmountLabel || '—'}
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {formatDate(billing.refundRequestedAt)}
+                  </span>
+                </dd>
+              </div>
+            ) : null}
+            {(billing?.refundRequestedAt || billing?.canRefund) &&
+            billing?.refundExpectedBy ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">
+                  {t('settings.cards.billing.refundExpectedByLabel', {
+                    defaultValue: 'Refund expected by',
+                  })}
+                </dt>
+                <dd className="font-medium">{refundExpectedByLabel}</dd>
+              </div>
+            ) : null}
+            {billing?.refundedAt && billing.refundAmount != null ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">
+                  {t('settings.cards.billing.refundedLabel', {
+                    defaultValue: 'Refunded',
+                  })}
+                </dt>
+                <dd className="text-right font-medium">
+                  {billing.refundCurrency ?? 'EUR'}{' '}
+                  {Number(billing.refundAmount).toFixed(2)}
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {formatDate(billing.refundedAt)}
+                  </span>
+                </dd>
+              </div>
+            ) : null}
             {hasPayPal && billing?.paypalStatus ? (
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">
@@ -306,7 +496,7 @@ export function RestaurantBillingCard() {
           </div>
         ) : null}
 
-        {hasPayPal ? (
+        {hasPayPal && !billing?.cancelRequestedAt ? (
           <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-muted/30 px-3 py-3">
             <div className="min-w-0">
               <p className="font-medium">
@@ -320,13 +510,33 @@ export function RestaurantBillingCard() {
             </div>
             <AutoRenewToggle
               value={billing?.autoRenew ?? true}
-              disabled={savingAutoRenew}
+              disabled={savingAutoRenew || canceling || refunding}
               onChange={handleAutoRenewChange}
               onLabel={t('settings.cards.billing.toggleOnLabel')}
               offLabel={t('settings.cards.billing.toggleOffLabel')}
               ariaLabel={t('settings.cards.billing.toggleAriaLabel')}
             />
           </div>
+        ) : null}
+
+        {billing?.cancelRequestedAt ? (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            {t('settings.cards.billing.cancelPendingHint', {
+              date: formatDate(billing.currentPeriodEnd),
+              defaultValue:
+                'Cancellation scheduled. You can use the system until {{date}}. No further charges.',
+            })}
+          </p>
+        ) : null}
+
+        {billing?.refundRequestedAt && !billing?.refundedAt ? (
+          <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+            {t('settings.cards.billing.refundPendingHint', {
+              date: refundExpectedByLabel,
+              defaultValue:
+                'Refund request received. Processing is expected by {{date}} (within 15 days after this month cycle ends).',
+            })}
+          </p>
         ) : null}
 
         {billing?.recentPayments?.length ? (
@@ -364,13 +574,54 @@ export function RestaurantBillingCard() {
               : t('settings.cards.billing.upgradeButton')}
           </Link>
         </Button>
+        {billing?.canCancel ? (
+          <Button
+            type="button"
+            variant="destructive"
+            className="rounded-xl"
+            onClick={() => setCancelDialogOpen(true)}
+            disabled={canceling || refunding || savingAutoRenew}
+          >
+            {canceling ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <Ban className="mr-2 h-4 w-4" aria-hidden />
+            )}
+            {t('settings.cards.billing.cancelButton', {
+              defaultValue: 'Cancel subscription',
+            })}
+          </Button>
+        ) : null}
+        {billing?.canRefund ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-xl"
+            onClick={() => setRefundDialogOpen(true)}
+            disabled={refunding || canceling || savingAutoRenew}
+          >
+            {refunding ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <Undo2 className="mr-2 h-4 w-4" aria-hidden />
+            )}
+            {t('settings.cards.billing.refundButton', {
+              defaultValue: 'Request refund',
+            })}
+            {billing.refundPreviewAmount != null
+              ? ` (${refundAmountLabel})`
+              : ''}
+          </Button>
+        ) : null}
         {hasPayPal ? (
           <Button
             type="button"
             variant="outline"
             className="rounded-xl"
             onClick={handleRefresh}
-            disabled={refreshing || savingAutoRenew}
+            disabled={
+              refreshing || savingAutoRenew || canceling || refunding
+            }
           >
             <RefreshCw
               className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
@@ -379,6 +630,101 @@ export function RestaurantBillingCard() {
           </Button>
         ) : null}
       </CardFooter>
+
+      <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('settings.cards.billing.cancelDialogTitle', {
+                defaultValue: 'Cancel subscription?',
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('settings.cards.billing.cancelConfirm', {
+                defaultValue:
+                  'Cancel your subscription? You keep access until the end of this month. No further charges. Monthly plans are not refundable.',
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={canceling}>
+              {t('settings.cards.billing.dialogCancel', {
+                defaultValue: 'Cancel',
+              })}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={canceling}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmCancel();
+              }}
+            >
+              {t('settings.cards.billing.dialogOk', {
+                defaultValue: 'OK',
+              })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={refundDialogOpen} onOpenChange={setRefundDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('settings.cards.billing.refundDialogTitle', {
+                defaultValue: 'Request refund?',
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                <p>
+                  {t('settings.cards.billing.refundConfirm', {
+                    amount: refundAmountLabel,
+                    months: billing?.refundPreviewMonths ?? 0,
+                    defaultValue:
+                      'Request a refund of {{amount}} for {{months}} unused month(s)? Access still ends at the end of this month.',
+                  })}
+                </p>
+                <p>
+                  {t('settings.cards.billing.refundExpectedConfirm', {
+                    date: refundExpectedByLabel,
+                    defaultValue:
+                      'Refund expected by {{date}} (within 15 days after the current month cycle ends). Foodluk admin will be notified by email.',
+                  })}
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" asChild>
+              <Link href="/#contact">
+                {t('settings.cards.billing.contactSupportButton', {
+                  defaultValue: 'Contact support',
+                })}
+              </Link>
+            </Button>
+            <AlertDialogCancel type="button" disabled={refunding}>
+              {t('settings.cards.billing.dialogCancel', {
+                defaultValue: 'Cancel',
+              })}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              disabled={refunding}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRefund();
+              }}
+            >
+              {t('settings.cards.billing.dialogOk', {
+                defaultValue: 'OK',
+              })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }

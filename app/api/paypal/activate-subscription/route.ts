@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
       restaurantId: session.ctx.restaurant.id,
       paypalSubscriptionId: parsed.data.subscriptionId,
       plan: parsed.data.plan,
+      billingInterval: parsed.data.interval,
       recordPayment: {
         amount,
         currency: config.currency,

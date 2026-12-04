@@ -705,9 +705,10 @@ export default {
           kiosk: 'Kiosco',
         },
         legalItems: {
-          esg: 'ESG',
-          legalInfo: 'Información legal',
-          subscriptionReturns: 'Devoluciones de suscripción',
+          termsPolicies: 'Términos y políticas',
+          refundPolicy: 'Política de reembolso',
+          subscriptionReturns: 'Devoluciones y reembolsos de suscripción',
+          privacyPolicy: 'Política de privacidad',
           sitemap: 'Mapa del sitio',
         },
         launchedBy: 'Creado por',
@@ -744,23 +745,35 @@ export default {
         refund: {
           title: 'Política de reembolso',
           subtitle:
-            'Esta política explica cómo se gestionan las cancelaciones de suscripción, cambios de plan y solicitudes de reembolso para los planes SaaS de Foodluk.',
+            'Cómo Foodluk gestiona cancelaciones y reembolsos de planes SaaS (cuota de registro Free, Basic, Growth, Scale, Pro y Custom). Al pagar, aceptas estas reglas.',
           sections: {
             cancellations: {
               title: 'Cancelaciones',
-              body: 'Puedes cancelar renovaciones futuras desde los controles de facturación disponibles. La cancelación detiene cargos futuros y normalmente se mantiene activa hasta el final del periodo pagado.',
+              body: 'Puedes cancelar en Ajustes del restaurante → Facturación. La cancelación detiene renovaciones futuras de PayPal. Tu restaurante mantiene el acceso hasta el último día del mes calendario en curso (o hasta el fin del periodo pagado si esa fecha es anterior). No bloqueamos el acceso de inmediato para que puedas terminar el mes actual.',
+            },
+            monthlyNoRefund: {
+              title: 'Suscripciones mensuales',
+              body: 'Los planes mensuales no son reembolsables. Tras cancelar, no se cobrará el mes siguiente. El acceso continúa solo hasta fin del mes calendario actual. No hay reembolso en efectivo del mes ya pagado.',
+            },
+            yearlyRefund: {
+              title: 'Suscripciones anuales',
+              body: 'Tras cancelar un plan anual, mantienes el acceso hasta fin del mes calendario actual. Luego puedes solicitar el reembolso en Ajustes → Facturación por los meses completos no usados posteriores a este mes (prorrateo del importe anual pagado). El mes en curso no se reembolsa. Al solicitar, se notifica por email al admin de Foodluk. Los reembolsos se procesan en un plazo de 15 días tras la fecha de vencimiento del ciclo del mes actual (la fecha mostrada como “reembolso esperado para”).',
+            },
+            refundMethod: {
+              title: 'Método y plazo del reembolso',
+              body: 'Los reembolsos anuales se solicitan tras cancelar con el botón Solicitar reembolso. El procesamiento se completa en un plazo de 15 días tras el fin del ciclo del mes actual. El diálogo y la pantalla de facturación muestran la fecha esperada. Para ayuda, usa Contactar soporte (sección de contacto de la landing).',
+            },
+            registrationFee: {
+              title: 'Cuota de registro (plan Free)',
+              body: 'La cuota única de registro de Foodluk para el plan Free no es reembolsable en general una vez pagada, salvo cuando la ley lo exija o acordemos otra cosa por escrito.',
             },
             planChanges: {
               title: 'Cambios de plan',
-              body: 'Las mejoras pueden activarse de inmediato o en el siguiente ciclo de facturación según tu flujo de compra. Las bajadas de plan normalmente se aplican en la renovación.',
-            },
-            refundEligibility: {
-              title: 'Elegibilidad de reembolso',
-              body: 'Las suscripciones SaaS no se “devuelven” como bienes físicos. Los reembolsos se revisan caso por caso cuando la ley lo exige o cuando se ofrecen por escrito.',
+              body: 'Las mejoras suelen activarse cuando el pago se confirma. Las bajadas o cambios normalmente se aplican en el siguiente ciclo de facturación salvo que el checkout o un acuerdo con admin indiquen lo contrario.',
             },
             billingDisputes: {
               title: 'Disputas de facturación',
-              body: 'Si crees que un cargo es incorrecto, contacta con soporte con detalles del pago o factura para investigar y corregir errores verificados.',
+              body: 'Si crees que un cargo es incorrecto, contacta con soporte con la factura o referencia de PayPal. Investigaremos y corregiremos errores de facturación verificados.',
             },
             contact: {
               title: 'Contacto',
@@ -772,9 +785,9 @@ export default {
           },
         },
         policies: {
-          title: 'Políticas de la plataforma',
+          title: 'Términos y políticas de la plataforma',
           subtitle:
-            'Estas políticas aplican a tu uso del producto SaaS Foodluk y sitios relacionados operados por Foodluk para marketing, facturación y soporte—no a las políticas que defines para tus propios clientes del restaurante.',
+            'Estos términos aplican a tu uso del producto SaaS Foodluk y sitios relacionados operados por Foodluk para marketing, facturación y soporte—no a las políticas que defines para tus propios clientes del restaurante. Pagar un plan implica aceptar estos términos y nuestra Política de reembolso.',
           sections: {
             acceptableUse: {
               title: 'Uso aceptable',
@@ -783,6 +796,14 @@ export default {
             accounts: {
               title: 'Cuentas y acceso',
               body: 'Eres responsable de credenciales, usuarios invitados y asignación de roles en tu cuenta. Avísanos de uso no autorizado. Las funciones disponibles pueden depender de tu plan y configuración.',
+            },
+            subscriptionBilling: {
+              title: 'Suscripciones y facturación',
+              body: 'Foodluk ofrece suscripciones SaaS mensuales y anuales facturadas en EUR mediante PayPal (si se muestran importes en otras monedas, son aproximados). Autorizas cargos recurrentes según el intervalo elegido hasta que canceles. Precios y funciones se describen en Precios y pueden cambiar en renovaciones futuras con el aviso que corresponda.',
+            },
+            cancellationsAndRefunds: {
+              title: 'Cancelaciones y reembolsos',
+              body: 'Cancela cuando quieras en Ajustes → Facturación. El acceso continúa hasta fin del mes calendario actual; se detienen renovaciones futuras. Los planes mensuales no tienen reembolso. En planes anuales puedes solicitar reembolso de meses completos no usados tras el mes actual; el procesamiento es en un plazo de 15 días tras el fin de ese ciclo mensual. El detalle está en la Política de reembolso y en Devoluciones de suscripción.',
             },
             content: {
               title: 'Tu contenido',
@@ -795,31 +816,32 @@ export default {
             related: {
               title: 'Documentos relacionados',
               privacyPolicy: 'Política de privacidad',
-              subscriptionReturns: 'Devoluciones e intercambios de suscripción',
+              refundPolicy: 'Política de reembolso',
+              subscriptionReturns: 'Devoluciones y reembolsos de suscripción',
               pricingPlans: 'Precios y planes',
             },
           },
         },
         subscriptionReturns: {
-          title: 'Devoluciones e intercambios de suscripción',
+          title: 'Devoluciones y reembolsos de suscripción',
           subtitle:
-            'Orientación para suscripciones SaaS Foodluk (Starter, Growth, Scale). Los términos exactos pueden aparecer en tu confirmación de pedido, factura o acuerdo aparte.',
+            'Cómo funcionan cancelaciones, devoluciones y reembolsos en suscripciones SaaS Foodluk (Free con cuota de registro, Basic, Growth, Scale, Pro, Custom).',
           sections: {
             planChanges: {
               title: 'Cambios de plan (mejora / bajada)',
-              body: 'Al subir de plan, los nuevos límites y funciones suelen aplicarse desde el inicio del nuevo periodo de facturación o de inmediato si tu checkout indica activación instantánea. Las bajadas pueden aplicarse en la próxima renovación para terminar el periodo pagado en el plan superior.',
+              body: 'Las mejoras suelen aplicarse cuando el pago se confirma. Las bajadas normalmente se aplican en la próxima renovación para terminar el periodo pagado en el plan superior, salvo que el checkout o un acuerdo con admin indiquen lo contrario.',
             },
             cancellation: {
               title: 'Cancelación',
-              body: 'Puedes cancelar renovaciones futuras según los controles de facturación disponibles (portal de cliente o soporte). La cancelación detiene cargos futuros; no borra facturas históricas. El acceso a funciones de pago puede terminar al final del periodo actual salvo que se indique lo contrario.',
+              body: 'Cancela en Ajustes del restaurante → Facturación. Cancelamos las renovaciones de PayPal para que no se cobre de nuevo. El restaurante sigue usable hasta el último día del mes calendario actual (o antes si el periodo pagado termina antes). Las facturas históricas no se borran.',
             },
             refunds: {
-              title: 'Reembolsos y «devoluciones»',
-              body: 'Las suscripciones SaaS normalmente no se «devuelven» como bienes físicos. Los reembolsos, si los hay, se gestionan caso por caso cuando la ley lo exige o ofrecemos una ventana de devolución por escrito. Pruebas y créditos promocionales no son reembolsos en efectivo salvo que se indique.',
+              title: 'Reembolsos según el intervalo',
+              body: 'Mensual: sin reembolso tras el pago; cancelar solo detiene el siguiente cargo y mantiene el acceso hasta fin de mes. Anual: tras cancelar, usa Solicitar reembolso en Facturación por meses completos no usados tras el mes actual (prorrateo). Se notifica al admin de Foodluk por email. Los reembolsos se procesan en un plazo de 15 días tras la fecha de vencimiento del ciclo del mes actual; la fecha esperada se muestra al solicitar. Las cuotas de registro normalmente no son reembolsables. Pruebas y créditos promocionales no son reembolsos en efectivo salvo que indiquemos lo contrario por escrito.',
             },
             billingDisputes: {
               title: 'Disputas de facturación',
-              body: 'Si crees que un cargo es incorrecto, contáctanos pronto con la factura o referencia de pago. Investigaremos de buena fe y corregiremos errores claros cuando corresponda.',
+              body: 'Si crees que un cargo es incorrecto, contáctanos pronto con la factura o referencia de PayPal. Investigaremos de buena fe y corregiremos errores claros cuando corresponda.',
             },
             contact: {
               title: 'Contacto',
@@ -830,7 +852,7 @@ export default {
                 'o tu contacto de cuenta. Puedes revisar planes públicos en',
               pricingLink: 'Precios',
               disclaimer:
-                'Esta página es informativa. No sustituye un contrato firmado ni derechos legales de consumo en tu país.',
+                'Esta página es informativa y forma parte de nuestros términos comerciales junto con la Política de reembolso y las Políticas de la plataforma. No sustituye derechos legales de consumo que puedan aplicarte en tu país.',
             },
           },
         },
@@ -1302,6 +1324,35 @@ export default {
           toggleOnLabel: 'Sí',
           toggleOffLabel: 'No',
           toggleAriaLabel: 'Renovación automática',
+          intervalLabel: 'Periodo de facturación',
+          intervalMonthly: 'Mensual',
+          intervalYearly: 'Anual',
+          cancelButton: 'Cancelar suscripción',
+          cancelDialogTitle: '¿Cancelar suscripción?',
+          cancelConfirm:
+            'Mantienes el acceso hasta fin de este mes. No habrá más cargos. Los planes mensuales no son reembolsables.',
+          cancelSuccess: 'Suscripción cancelada. Acceso hasta {{date}}.',
+          cancelFailed: 'No se pudo cancelar la suscripción.',
+          cancelRequestedLabel: 'Cancelación solicitada',
+          cancelPendingHint:
+            'Cancelación programada. Puedes usar el sistema hasta {{date}}. No habrá más cargos.',
+          refundButton: 'Solicitar reembolso',
+          refundDialogTitle: '¿Solicitar reembolso?',
+          refundConfirm:
+            '¿Solicitar un reembolso de {{amount}} por {{months}} mes(es) no usados? El acceso termina a fin de este mes.',
+          refundExpectedConfirm:
+            'Reembolso esperado para {{date}} (en un plazo de 15 días tras el fin del ciclo del mes actual). Se notificará por email al admin de Foodluk.',
+          refundExpectedByLabel: 'Reembolso esperado para',
+          refundRequestedLabel: 'Reembolso solicitado',
+          refundPendingHint:
+            'Solicitud de reembolso recibida. Procesamiento esperado para {{date}} (en un plazo de 15 días tras el fin del ciclo de este mes).',
+          contactSupportButton: 'Contactar soporte',
+          refundSuccess:
+            'Solicitud de reembolso enviada. Esperado para {{date}}.',
+          refundFailed: 'No se pudo procesar el reembolso.',
+          refundedLabel: 'Reembolsado',
+          dialogOk: 'Aceptar',
+          dialogCancel: 'Cancelar',
         },
       },
     },
@@ -4171,6 +4222,21 @@ export default {
         searchPlaceholder: 'Buscar nombre, plan o estado',
         changePlan: 'Cambiar plan',
         recordPayment: 'Registrar pago',
+        cancelSubscription: 'Cancelar suscripción',
+        cancelDialogTitle: '¿Cancelar suscripción?',
+        cancelConfirm:
+          'Detiene cargos futuros. El restaurante mantiene el acceso hasta fin de este mes calendario. Los planes mensuales no son reembolsables desde aquí.',
+        cancelSuccess: 'Suscripción cancelada hasta fin de mes.',
+        cancelFailed: 'No se pudo cancelar la suscripción.',
+        cancelPendingBadge: 'Cancelación pendiente',
+        dialogOk: 'Aceptar',
+        billingInterval: 'Periodo de facturación',
+        intervalMonthly: 'Mensual',
+        intervalYearly: 'Anual',
+        ownerCancelPendingHint:
+          'Hay una cancelación programada. Activar un plan limpia esa cancelación y restaura las renovaciones.',
+        ownerCancelCleared:
+          'Se limpió la cancelación del restaurante; las renovaciones están activas de nuevo.',
         backToRestaurants: 'Restaurantes',
         savePlan: 'Guardar plan',
         saving: 'Guardando…',
@@ -4178,7 +4244,8 @@ export default {
         planSaveFailed: 'No se pudo guardar el plan',
         paymentRecorded: 'Pago registrado',
         paymentSaveFailed: 'No se pudo registrar el pago',
-        planOnlyHint: 'Esto activa el plan, cobra este precio y fija la fecha de pago.',
+        planOnlyHint:
+          'Esto activa el plan (mensual o anual), cobra este precio, fija la fecha de pago y limpia cualquier cancelación del dueño.',
         paymentOnlyHint: 'Esto añade solo un pago. El plan se queda igual.',
         priceForRestaurant: 'Precio para este restaurante',
         standardPriceHint: 'El precio estándar es {{price}}. Escribe otro importe solo para este restaurante.',
@@ -4197,6 +4264,28 @@ export default {
         plansStatusTitle: 'Planes y estado',
         plansStatusDescription:
           'Edita periodos de prueba y niveles de plan por tenant.',
+        refunds: {
+          title: 'Reembolsos',
+          description:
+            'Restaurantes que solicitaron reembolso anual tras cancelar. Marca Reembolso hecho cuando esté procesado, o Cancelar para que puedan solicitarlo de nuevo en facturación.',
+          empty: 'No hay solicitudes de reembolso pendientes.',
+          loadError: 'No se pudieron cargar las solicitudes de reembolso.',
+          actionFailed: 'No se pudo actualizar la solicitud de reembolso.',
+          done: 'Reembolso hecho',
+          cancel: 'Cancelar',
+          cancelConfirm:
+            '¿Cancelar esta solicitud de reembolso? El restaurante podrá solicitarlo de nuevo desde facturación.',
+          doneSuccess:
+            'Reembolso marcado como hecho. Se eliminó el mensaje de reembolso en facturación del restaurante.',
+          cancelSuccess:
+            'Solicitud de reembolso cancelada. El restaurante puede volver a solicitarlo si aplica.',
+          colRestaurant: 'Restaurante',
+          colPlan: 'Plan',
+          colAmount: 'Importe',
+          colRequested: 'Solicitado',
+          colExpected: 'Esperado para',
+          colActions: 'Acciones',
+        },
         noRestaurants: 'Aún no hay restaurantes.',
         colRestaurant: 'Restaurante',
         colSubdomain: 'Subdominio',
@@ -4625,6 +4714,13 @@ export default {
         dueToday: 'A pagar hoy',
         pkrApproxNote:
           'El importe en PKR es aproximado. Se facturará en EUR.',
+        acceptPoliciesPrefix: 'Acepto los',
+        acceptPoliciesLink: 'Términos y políticas de la plataforma',
+        acceptRefundPrefix: 'He leído y acepto la',
+        acceptRefundLink: 'Política de reembolso',
+        acceptRefundSuffix:
+          '(mensual: sin reembolso; anual: meses no usados tras cancelar).',
+        acceptRequired: 'Acepta ambas políticas para continuar al pago.',
         billingNote:
           'Facturación mensual del plan {{plan}}. PayPal gestiona tu suscripción y renovaciones.',
         signedInAs:

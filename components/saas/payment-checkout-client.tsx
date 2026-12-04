@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import axios from 'axios';
@@ -79,11 +79,23 @@ export function PaymentCheckoutClient({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
+  const [acceptedRefund, setAcceptedRefund] = useState(false);
 
   const isCustom = plan.toUpperCase() === 'CUSTOM';
   const isFree = plan.toUpperCase() === 'FREE';
   const isRegistrationFee = isFree && typeof priceMajor === 'number' && priceMajor > 0;
   const showPkrNote = displayCurrency === 'PKR';
+  const legalAccepted = acceptedPolicies && acceptedRefund;
+  const paymentBlocked = !legalAccepted;
+
+  const handlePayPalError = useCallback(
+    (msg: string) => {
+      setError(msg);
+      toast.error(msg);
+    },
+    []
+  );
 
   const localizedName = resolveBilingualText(planName, uiLang);
   const localizedPrice =
@@ -276,6 +288,70 @@ export function PaymentCheckoutClient({
               </p>
             )}
 
+            {!isCustom ? (
+              <div className="space-y-3 rounded-lg border border-zinc-200/80 bg-zinc-50/80 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-snug text-zinc-700 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-fire-600 focus:ring-fire-500"
+                    checked={acceptedPolicies}
+                    onChange={(e) => setAcceptedPolicies(e.target.checked)}
+                  />
+                  <span>
+                    {t('marketingExtras.checkout.acceptPoliciesPrefix', {
+                      defaultValue: 'I agree to the',
+                    })}{' '}
+                    <Link
+                      href="/policies"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-fire-600 underline dark:text-fire-400"
+                    >
+                      {t('marketingExtras.checkout.acceptPoliciesLink', {
+                        defaultValue: 'Terms & platform policies',
+                      })}
+                    </Link>
+                    .
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-snug text-zinc-700 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-fire-600 focus:ring-fire-500"
+                    checked={acceptedRefund}
+                    onChange={(e) => setAcceptedRefund(e.target.checked)}
+                  />
+                  <span>
+                    {t('marketingExtras.checkout.acceptRefundPrefix', {
+                      defaultValue: 'I have read and accept the',
+                    })}{' '}
+                    <Link
+                      href="/refund-policy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-fire-600 underline dark:text-fire-400"
+                    >
+                      {t('marketingExtras.checkout.acceptRefundLink', {
+                        defaultValue: 'Refund Policy',
+                      })}
+                    </Link>{' '}
+                    {t('marketingExtras.checkout.acceptRefundSuffix', {
+                      defaultValue:
+                        '(monthly: no refund; yearly: unused months after cancel).',
+                    })}
+                  </span>
+                </label>
+                {!legalAccepted ? (
+                  <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                    {t('marketingExtras.checkout.acceptRequired', {
+                      defaultValue:
+                        'Accept both policies to continue to payment.',
+                    })}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             {isCustom ? (
               <CustomPlanRequestForm
                 selectedModules={selectedModules}
@@ -302,7 +378,7 @@ export function PaymentCheckoutClient({
                   plan: 'FREE',
                   kind: 'registration_fee',
                 }}
-                disabled={loading}
+                disabled={loading || paymentBlocked}
                 onProcessingChange={setLoading}
                 onApproved={async () => {
                   toast.success(
@@ -311,16 +387,13 @@ export function PaymentCheckoutClient({
                   router.replace('/dashboard');
                   router.refresh();
                 }}
-                onError={(msg) => {
-                  setError(msg);
-                  toast.error(msg);
-                }}
+                onError={handlePayPalError}
               />
             ) : stripeReady && amount > 0 && restaurantId ? (
               <PayPalSubscriptionButtons
                 plan={plan}
                 billingInterval={billingInterval}
-                disabled={loading}
+                disabled={loading || paymentBlocked}
                 onProcessingChange={setLoading}
                 onApproved={async ({ subscriptionId }) => {
                   try {
@@ -353,19 +426,14 @@ export function PaymentCheckoutClient({
                     router.replace('/dashboard');
                     router.refresh();
                   } catch (err) {
-                    setError(
+                    const msg =
                       err instanceof Error
                         ? err.message
-                        : t('marketingExtras.checkout.unknownError')
-                    );
-                    toast.error(
-                      err instanceof Error
-                        ? err.message
-                        : t('marketingExtras.checkout.activationError')
-                    );
+                        : t('marketingExtras.checkout.activationError');
+                    handlePayPalError(msg);
                   }
                 }}
-                onError={(msg) => toast.error(msg)}
+                onError={handlePayPalError}
               />
             ) : stripeReady && amount > 0 && !restaurantId ? (
               <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">

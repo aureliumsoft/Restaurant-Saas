@@ -53,6 +53,22 @@ export function PoliciesContent() {
       <h2 id="accounts">{t('marketing.legalPages.policies.sections.accounts.title')}</h2>
       <p>{t('marketing.legalPages.policies.sections.accounts.body')}</p>
 
+      <h2 id="subscription-billing">
+        {t('marketing.legalPages.policies.sections.subscriptionBilling.title')}
+      </h2>
+      <p>{t('marketing.legalPages.policies.sections.subscriptionBilling.body')}</p>
+
+      <h2 id="cancellations-refunds">
+        {t(
+          'marketing.legalPages.policies.sections.cancellationsAndRefunds.title'
+        )}
+      </h2>
+      <p>
+        {t(
+          'marketing.legalPages.policies.sections.cancellationsAndRefunds.body'
+        )}
+      </p>
+
       <h2 id="content">{t('marketing.legalPages.policies.sections.content.title')}</h2>
       <p>{t('marketing.legalPages.policies.sections.content.body')}</p>
 
@@ -64,8 +80,13 @@ export function PoliciesContent() {
       <h2 id="legal">{t('marketing.legalPages.policies.sections.related.title')}</h2>
       <ul>
         <li>
-          <Link href="/privacy" className="text-primary underline">
+          <Link href="/privacy-policy" className="text-primary underline">
             {t('marketing.legalPages.policies.sections.related.privacyPolicy')}
+          </Link>
+        </li>
+        <li>
+          <Link href="/refund-policy" className="text-primary underline">
+            {t('marketing.legalPages.policies.sections.related.refundPolicy')}
           </Link>
         </li>
         <li>
@@ -143,11 +164,28 @@ export function RefundPolicyContent() {
       <h2 id="cancellations">{t('marketing.legalPages.refund.sections.cancellations.title')}</h2>
       <p>{t('marketing.legalPages.refund.sections.cancellations.body')}</p>
 
+      <h2 id="monthly">
+        {t('marketing.legalPages.refund.sections.monthlyNoRefund.title')}
+      </h2>
+      <p>{t('marketing.legalPages.refund.sections.monthlyNoRefund.body')}</p>
+
+      <h2 id="yearly">
+        {t('marketing.legalPages.refund.sections.yearlyRefund.title')}
+      </h2>
+      <p>{t('marketing.legalPages.refund.sections.yearlyRefund.body')}</p>
+
+      <h2 id="refund-method">
+        {t('marketing.legalPages.refund.sections.refundMethod.title')}
+      </h2>
+      <p>{t('marketing.legalPages.refund.sections.refundMethod.body')}</p>
+
+      <h2 id="registration-fee">
+        {t('marketing.legalPages.refund.sections.registrationFee.title')}
+      </h2>
+      <p>{t('marketing.legalPages.refund.sections.registrationFee.body')}</p>
+
       <h2 id="plan-changes">{t('marketing.legalPages.refund.sections.planChanges.title')}</h2>
       <p>{t('marketing.legalPages.refund.sections.planChanges.body')}</p>
-
-      <h2 id="refund-eligibility">{t('marketing.legalPages.refund.sections.refundEligibility.title')}</h2>
-      <p>{t('marketing.legalPages.refund.sections.refundEligibility.body')}</p>
 
       <h2 id="billing-disputes">{t('marketing.legalPages.refund.sections.billingDisputes.title')}</h2>
       <p>{t('marketing.legalPages.refund.sections.billingDisputes.body')}</p>

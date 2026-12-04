@@ -36,11 +36,14 @@ export type ChangePlanSubscription = {
   currentPeriodEnd: string | null;
   agreedPrice?: number | null;
   customSelectedModules?: string[];
+  billingInterval?: string | null;
+  cancelRequestedAt?: string | null;
 } | null;
 
 type CatalogPrice = {
   plan: string;
   price: number;
+  yearlyPrice?: number;
 };
 
 type Props = {
@@ -58,6 +61,21 @@ function dateInputValue(iso: string | null | undefined): string {
   return local ? local.slice(0, 10) : '';
 }
 
+function catalogAmount(
+  catalog: CatalogPrice[],
+  plan: string,
+  interval: 'monthly' | 'yearly'
+): number | undefined {
+  const row = catalog.find((item) => item.plan === plan);
+  if (!row) return undefined;
+  if (interval === 'yearly') {
+    return row.yearlyPrice != null && row.yearlyPrice > 0
+      ? row.yearlyPrice
+      : row.price * 12;
+  }
+  return row.price;
+}
+
 export function ChangePlanDialog({
   open,
   onOpenChange,
@@ -69,6 +87,7 @@ export function ChangePlanDialog({
 }: Props) {
   const { t } = useTranslation();
   const [plan, setPlan] = useState('FREE');
+  const [interval, setInterval] = useState<'monthly' | 'yearly'>('monthly');
   const [price, setPrice] = useState('');
   const [until, setUntil] = useState('');
   const [modules, setModules] = useState<string[]>([]);
@@ -76,14 +95,18 @@ export function ChangePlanDialog({
   const [dateError, setDateError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const standard = catalog.find((item) => item.plan === plan)?.price;
+  const isPaidPlan = plan !== 'FREE';
+  const standard = catalogAmount(catalog, plan, interval);
 
   useEffect(() => {
     if (!open) return;
     const nextPlan = subscription?.plan ?? 'FREE';
-    const catalogPrice = catalog.find((item) => item.plan === nextPlan)?.price;
+    const nextInterval =
+      subscription?.billingInterval === 'yearly' ? 'yearly' : 'monthly';
+    const catalogPrice = catalogAmount(catalog, nextPlan, nextInterval);
     const agreed = subscription?.agreedPrice;
     setPlan(nextPlan);
+    setInterval(nextInterval);
     setPrice(String(agreed ?? catalogPrice ?? ''));
     setUntil(dateInputValue(subscription?.currentPeriodEnd));
     setModules(toPricingModuleIds(subscription?.customSelectedModules ?? []));
@@ -91,13 +114,31 @@ export function ChangePlanDialog({
     setDateError('');
   }, [open, subscription, catalog]);
 
+  function applyPriceFor(nextPlan: string, nextInterval: 'monthly' | 'yearly') {
+    const catalogPrice = catalogAmount(catalog, nextPlan, nextInterval);
+    const samePlan = nextPlan === (subscription?.plan ?? 'FREE');
+    const sameInterval =
+      nextInterval ===
+      (subscription?.billingInterval === 'yearly' ? 'yearly' : 'monthly');
+    const agreed = subscription?.agreedPrice;
+    setPrice(
+      String(
+        samePlan && sameInterval && agreed != null
+          ? agreed
+          : (catalogPrice ?? '')
+      )
+    );
+    setPriceError('');
+  }
+
   function onPlanChange(next: string) {
     setPlan(next);
-    const catalogPrice = catalog.find((item) => item.plan === next)?.price;
-    const samePlan = next === (subscription?.plan ?? 'FREE');
-    const agreed = subscription?.agreedPrice;
-    setPrice(String(samePlan && agreed != null ? agreed : catalogPrice ?? ''));
-    setPriceError('');
+    applyPriceFor(next, interval);
+  }
+
+  function onIntervalChange(next: 'monthly' | 'yearly') {
+    setInterval(next);
+    applyPriceFor(plan, next);
   }
 
   async function save() {
@@ -121,6 +162,7 @@ export function ChangePlanDialog({
         currentPeriodEnd: periodEnd,
         agreedPrice: parsed,
         customSelectedModules: plan === 'CUSTOM' ? modules : [],
+        billingInterval: isPaidPlan ? interval : null,
       });
       if (parsed > 0) {
         await axios.post(`/api/admin/subscriptions/${restaurantId}/payments`, {
@@ -129,10 +171,18 @@ export function ChangePlanDialog({
           paidAt: subscriptionDateInputToIso(`${today}T12:00`, ADMIN_TZ),
           periodEnd,
           setStatusActive: true,
-          notes: 'Plan activation',
+          notes: `Plan activation (${interval})`,
         });
       }
       toast.success(t('admin.subscriptions.planSaved'));
+      if (subscription?.cancelRequestedAt) {
+        toast.info(
+          t('admin.subscriptions.ownerCancelCleared', {
+            defaultValue:
+              'Restaurant owner cancellation was cleared; renewals are active again.',
+          })
+        );
+      }
       onOpenChange(false);
       onSaved();
     } catch {
@@ -156,88 +206,142 @@ export function ChangePlanDialog({
         >
           {t('cancel')}
         </Button>
-        <h1 className="text-2xl font-bold tracking-tight">{t('admin.subscriptions.changePlan')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t('admin.subscriptions.changePlan')}
+        </h1>
         <p className="text-sm text-muted-foreground">
           {restaurantName}. {t('admin.subscriptions.planOnlyHint')}
         </p>
+        {subscription?.cancelRequestedAt ? (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            {t('admin.subscriptions.ownerCancelPendingHint', {
+              defaultValue:
+                'This restaurant requested cancellation. Activating a plan will clear that cancel request and restore renewals.',
+            })}
+          </p>
+        ) : null}
       </div>
       <div className="grid gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="change-plan">{t('admin.subscriptions.colPlan')}</Label>
+          <Select value={plan} onValueChange={onPlanChange}>
+            <SelectTrigger id="change-plan">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PLANS.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {t(`admin.subscriptions.plans.${key}`)}
+                  {catalog.find((item) => item.plan === key)
+                    ? ` · €${catalog.find((item) => item.plan === key)?.price}`
+                    : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {isPaidPlan ? (
           <div className="grid gap-1.5">
-            <Label htmlFor="change-plan">{t('admin.subscriptions.colPlan')}</Label>
-            <Select value={plan} onValueChange={onPlanChange}>
-              <SelectTrigger id="change-plan">
+            <Label htmlFor="change-interval">
+              {t('admin.subscriptions.billingInterval', {
+                defaultValue: 'Billing interval',
+              })}
+            </Label>
+            <Select
+              value={interval}
+              onValueChange={(v) =>
+                onIntervalChange(v === 'yearly' ? 'yearly' : 'monthly')
+              }
+            >
+              <SelectTrigger id="change-interval">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PLANS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {t(`admin.subscriptions.plans.${key}`)}
-                    {catalog.find((item) => item.plan === key)
-                      ? ` · €${catalog.find((item) => item.plan === key)?.price}`
-                      : ''}
-                  </SelectItem>
-                ))}
+                <SelectItem value="monthly">
+                  {t('admin.subscriptions.intervalMonthly', {
+                    defaultValue: 'Monthly',
+                  })}
+                </SelectItem>
+                <SelectItem value="yearly">
+                  {t('admin.subscriptions.intervalYearly', {
+                    defaultValue: 'Yearly',
+                  })}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="change-price">{t('admin.subscriptions.priceForRestaurant')}</Label>
-            <Input
-              id="change-price"
-              inputMode="numeric"
-              value={price}
-              aria-invalid={Boolean(priceError)}
-              onChange={(e) => {
-                setPrice(e.target.value);
-                setPriceError('');
-              }}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t('admin.subscriptions.standardPriceHint', {
-                price: standard == null ? '—' : `€${standard}`,
-              })}
-            </p>
-            {priceError ? <p className="text-sm text-destructive">{priceError}</p> : null}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="change-until">{t('admin.subscriptions.paidUntil')}</Label>
-            <Input
-              id="change-until"
-              type="date"
-              value={until}
-              aria-invalid={Boolean(dateError)}
-              onChange={(e) => {
-                setUntil(e.target.value);
-                setDateError('');
-              }}
-            />
-            {dateError ? <p className="text-sm text-destructive">{dateError}</p> : null}
-          </div>
-          {plan === 'CUSTOM' ? (
-            <div className="grid gap-2">
-              <Label>{t('admin.subscriptions.customModules')}</Label>
-              <div className="grid max-h-40 gap-2 overflow-y-auto">
-                {MODULE_ROWS.map((row) => (
-                  <label key={row.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={modules.includes(row.id)}
-                      onChange={(e) => {
-                        setModules((current) =>
-                          e.target.checked
-                            ? [...current, row.id]
-                            : current.filter((id) => id !== row.id)
-                        );
-                      }}
-                    />
-                    {row.label}
-                  </label>
-                ))}
-              </div>
-            </div>
+        ) : null}
+        <div className="grid gap-1.5">
+          <Label htmlFor="change-price">
+            {t('admin.subscriptions.priceForRestaurant')}
+          </Label>
+          <Input
+            id="change-price"
+            inputMode="numeric"
+            value={price}
+            aria-invalid={Boolean(priceError)}
+            onChange={(e) => {
+              setPrice(e.target.value);
+              setPriceError('');
+            }}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t('admin.subscriptions.standardPriceHint', {
+              price: standard == null ? '—' : `€${standard}`,
+            })}
+          </p>
+          {priceError ? (
+            <p className="text-sm text-destructive">{priceError}</p>
           ) : null}
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="change-until">
+            {t('admin.subscriptions.paidUntil')}
+          </Label>
+          <Input
+            id="change-until"
+            type="date"
+            value={until}
+            aria-invalid={Boolean(dateError)}
+            onChange={(e) => {
+              setUntil(e.target.value);
+              setDateError('');
+            }}
+          />
+          {dateError ? (
+            <p className="text-sm text-destructive">{dateError}</p>
+          ) : null}
+        </div>
+        {plan === 'CUSTOM' ? (
+          <div className="grid gap-2">
+            <Label>{t('admin.subscriptions.customModules')}</Label>
+            <div className="grid max-h-40 gap-2 overflow-y-auto">
+              {MODULE_ROWS.map((row) => (
+                <label key={row.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={modules.includes(row.id)}
+                    onChange={(e) => {
+                      setModules((current) =>
+                        e.target.checked
+                          ? [...current, row.id]
+                          : current.filter((id) => id !== row.id)
+                      );
+                    }}
+                  />
+                  {row.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
-      <Button type="button" className="w-full" onClick={() => void save()} disabled={saving}>
+      <Button
+        type="button"
+        className="w-full"
+        onClick={() => void save()}
+        disabled={saving}
+      >
         {saving ? (
           <>
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />

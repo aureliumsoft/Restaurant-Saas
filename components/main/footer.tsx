@@ -46,14 +46,21 @@ export default function Footer() {
   ];
 
   const legal = [
-    { label: t('marketing.footer.legalItems.esg'), href: '/policies' },
     {
-      label: t('marketing.footer.legalItems.legalInfo'),
-      href: '/privacy-policy',
+      label: t('marketing.footer.legalItems.termsPolicies'),
+      href: '/policies',
+    },
+    {
+      label: t('marketing.footer.legalItems.refundPolicy'),
+      href: '/refund-policy',
     },
     {
       label: t('marketing.footer.legalItems.subscriptionReturns'),
-      href: '/refund-policy',
+      href: '/subscription-returns',
+    },
+    {
+      label: t('marketing.footer.legalItems.privacyPolicy'),
+      href: '/privacy-policy',
     },
     { label: t('marketing.footer.legalItems.sitemap'), href: '/sitemap' },
   ];

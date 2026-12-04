@@ -61,6 +61,8 @@ type Sub = {
   paypalSubscriptionId?: string | null;
   customSelectedModules?: string[];
   registrationFeePaid?: boolean;
+  billingInterval?: string | null;
+  cancelRequestedAt?: string | null;
 } | null;
 
 const CUSTOM_MODULE_ROWS = getCustomSelectablePricingRows();
@@ -216,11 +218,17 @@ export function SubscriptionEditDialog({
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [selectedModules, setSelectedModules] = useState<Set<string>>(new Set());
   const [registrationFeePaid, setRegistrationFeePaid] = useState(false);
+  const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>(
+    'monthly'
+  );
 
   useEffect(() => {
     if (!open) return;
     setPlan(subscription?.plan ?? 'FREE');
     setStatus(subscription?.status ?? 'TRIAL');
+    setBillingInterval(
+      subscription?.billingInterval === 'yearly' ? 'yearly' : 'monthly'
+    );
     setTrialEndsAt(utcToDatetimeLocalInTimezone(subscription?.trialEndsAt ?? null, ADMIN_TZ));
     setCurrentPeriodEnd(
       utcToDatetimeLocalInTimezone(subscription?.currentPeriodEnd ?? null, ADMIN_TZ)
@@ -304,8 +312,21 @@ export function SubscriptionEditDialog({
         notes: notes.trim() || null,
         customSelectedModules: plan === 'CUSTOM' ? [...selectedModules] : [],
         registrationFeePaid,
+        billingInterval: plan === 'FREE' ? null : billingInterval,
       });
       toast.success(te('saveSuccess'));
+      if (
+        status === 'ACTIVE' &&
+        plan !== 'FREE' &&
+        subscription?.cancelRequestedAt
+      ) {
+        toast.info(
+          te('ownerCancelCleared', {
+            defaultValue:
+              'Restaurant owner cancellation was cleared; renewals are active again.',
+          })
+        );
+      }
       const sync = res.data?.sync;
       if (sync?.periodEndChanged) {
         toast.info(te('periodEndSaved'));
@@ -454,6 +475,42 @@ export function SubscriptionEditDialog({
                     </SelectContent>
                   </Select>
                 </FormField>
+                {plan !== 'FREE' ? (
+                  <FormField
+                    label={te('billingInterval', {
+                      defaultValue: 'Billing interval',
+                    })}
+                  >
+                    <Select
+                      value={billingInterval}
+                      onValueChange={(v) =>
+                        setBillingInterval(
+                          v === 'yearly' ? 'yearly' : 'monthly'
+                        )
+                      }
+                    >
+                      <SelectTrigger className={fieldInputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="monthly">
+                          {te('intervalMonthly', { defaultValue: 'Monthly' })}
+                        </SelectItem>
+                        <SelectItem value="yearly">
+                          {te('intervalYearly', { defaultValue: 'Yearly' })}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                ) : null}
+                {subscription?.cancelRequestedAt ? (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
+                    {te('ownerCancelPendingHint', {
+                      defaultValue:
+                        'Cancellation is scheduled. Saving as ACTIVE clears the owner cancel and restores renewals.',
+                    })}
+                  </p>
+                ) : null}
                 <label className="flex items-start gap-2 rounded-xl bg-white/60 px-3 py-2.5 text-sm dark:bg-zinc-900/40 sm:col-span-2">
                   <input
                     type="checkbox"

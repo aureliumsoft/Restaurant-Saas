@@ -144,8 +144,16 @@ export function PayPalSubscriptionButtons({
     onApproved,
     onError,
     onCancel,
+    onProcessingChange,
   });
-  latestRef.current = { plan, billingInterval, onApproved, onError, onCancel };
+  latestRef.current = {
+    plan,
+    billingInterval,
+    onApproved,
+    onError,
+    onCancel,
+    onProcessingChange,
+  };
 
   useEffect(() => {
     setPortalMounted(true);
@@ -172,7 +180,7 @@ export function PayPalSubscriptionButtons({
         if (cancelled) return;
         const msg = e instanceof Error ? e.message : 'PayPal failed to load.';
         setError(msg);
-        onError?.(msg);
+        latestRef.current.onError?.(msg);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -180,21 +188,23 @@ export function PayPalSubscriptionButtons({
     return () => {
       cancelled = true;
     };
-  }, [plan, billingInterval, onError]);
+  }, [plan, billingInterval]);
 
   useEffect(() => {
     if (!ready) return;
     const paypal = (window as Window & { paypal?: any }).paypal;
     const slot = slotRef.current;
     if (!paypal || !slot) return;
-    slot.innerHTML = '';
 
-    let config: SubscriptionConfig;
+    let buttonsInstance: { close?: () => void } | null = null;
+    let cancelled = false;
+
     const setup = async () => {
-      config = await fetchSubscriptionConfig(
+      const config = await fetchSubscriptionConfig(
         latestRef.current.plan,
         latestRef.current.billingInterval
       );
+      if (cancelled || !slotRef.current) return;
 
       const btn = paypal.Buttons({
         style: {
@@ -220,14 +230,14 @@ export function PayPalSubscriptionButtons({
             return;
           }
           setProcessing(true);
-          onProcessingChange?.(true);
+          latestRef.current.onProcessingChange?.(true);
           try {
             await Promise.resolve(
               latestRef.current.onApproved({ subscriptionId })
             );
           } catch (e) {
             setProcessing(false);
-            onProcessingChange?.(false);
+            latestRef.current.onProcessingChange?.(false);
             const msg =
               e instanceof Error ? e.message : 'Subscription activation failed.';
             setError(msg);
@@ -236,7 +246,7 @@ export function PayPalSubscriptionButtons({
         },
         onError: (err: unknown) => {
           setProcessing(false);
-          onProcessingChange?.(false);
+          latestRef.current.onProcessingChange?.(false);
           const msg =
             err instanceof Error ? err.message : 'PayPal subscription failed.';
           setError(msg);
@@ -244,26 +254,37 @@ export function PayPalSubscriptionButtons({
         },
         onCancel: () => {
           setProcessing(false);
-          onProcessingChange?.(false);
+          latestRef.current.onProcessingChange?.(false);
           latestRef.current.onCancel?.();
         },
       });
 
+      if (cancelled || !slotRef.current) return;
       if (btn.isEligible()) {
-        await btn.render(slot);
+        buttonsInstance = btn;
+        await btn.render(slotRef.current);
       }
     };
 
     setup().catch((e) => {
+      if (cancelled) return;
       const msg = e instanceof Error ? e.message : 'PayPal render failed.';
       setError(msg);
-      onError?.(msg);
+      latestRef.current.onError?.(msg);
     });
 
     return () => {
-      slot.innerHTML = '';
+      cancelled = true;
+      try {
+        buttonsInstance?.close?.();
+      } catch {
+        // PayPal may throw if already torn down
+      }
+      if (slotRef.current) {
+        slotRef.current.innerHTML = '';
+      }
     };
-  }, [ready, plan, billingInterval, onProcessingChange, onError]);
+  }, [ready, plan, billingInterval]);
 
   const blocked = disabled || processing;
 

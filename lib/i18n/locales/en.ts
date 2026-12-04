@@ -700,9 +700,10 @@ export default {
           kiosk: 'Kiosk',
         },
         legalItems: {
-          esg: 'ESG',
-          legalInfo: 'Legal Information',
-          subscriptionReturns: 'Subscription Returns',
+          termsPolicies: 'Terms & policies',
+          refundPolicy: 'Refund Policy',
+          subscriptionReturns: 'Subscription returns & refunds',
+          privacyPolicy: 'Privacy Policy',
           sitemap: 'Sitemap',
         },
         launchedBy: 'Launched by',
@@ -739,23 +740,35 @@ export default {
         refund: {
           title: 'Refund Policy',
           subtitle:
-            'This policy explains how subscription cancellations, plan changes, and refund requests are handled for Foodluk SaaS plans.',
+            'How Foodluk handles subscription cancellations and refunds for SaaS plans (Free registration fee, Basic, Growth, Scale, Pro, and Custom). By paying, you agree to these rules.',
           sections: {
             cancellations: {
               title: 'Cancellations',
-              body: 'You can cancel future renewals from available billing controls. Cancellation stops future charges and typically remains active through the end of your paid cycle.',
+              body: 'You can cancel from Restaurant Settings → Billing. Canceling stops future PayPal renewals. Your restaurant keeps access until the last day of the current calendar month (or your paid period end if that date is sooner). We do not set status to canceled immediately, so you can finish the current month.',
+            },
+            monthlyNoRefund: {
+              title: 'Monthly subscriptions',
+              body: 'Monthly plans are not refundable. After you cancel, you will not be charged for the next month. Access continues through the end of the current calendar month only. There is no cash refund for the current month already paid.',
+            },
+            yearlyRefund: {
+              title: 'Yearly subscriptions',
+              body: 'After you cancel a yearly plan, you keep access through the end of the current calendar month. You may then request a refund from Settings → Billing for unused full months that remain after this month (pro‑rated from the yearly amount you paid). The current month is not refunded. Submitting a refund request emails Foodluk admin. Refunds are processed within 15 days after the expiration date of the current month cycle (the date shown as “refund expected by”).',
+            },
+            refundMethod: {
+              title: 'Refund method & timing',
+              body: 'Yearly refunds are requested after cancel via the Request refund button. Processing completes within 15 days of the current month-cycle end. The refund dialog and billing screen show the expected refund date. For help, use Contact support (landing page contact section).',
+            },
+            registrationFee: {
+              title: 'Registration fee (Free plan)',
+              body: 'The one-time Foodluk registration fee for the Free plan is generally non-refundable once paid, except where required by law or where we expressly agree otherwise in writing.',
             },
             planChanges: {
               title: 'Plan changes',
-              body: 'Upgrades may activate immediately or from the next billing cycle depending on your checkout flow. Downgrades usually take effect on renewal.',
-            },
-            refundEligibility: {
-              title: 'Refund eligibility',
-              body: 'SaaS subscriptions are generally not returned like physical goods. Refunds are reviewed case-by-case where legally required or explicitly offered in writing.',
+              body: 'Upgrades usually activate when payment succeeds. Downgrades or switches typically apply from the next billing cycle unless your checkout or an admin agreement says otherwise.',
             },
             billingDisputes: {
               title: 'Billing disputes',
-              body: 'If you believe a charge is incorrect, contact support with payment or invoice details so we can investigate and correct verified errors.',
+              body: 'If you believe a charge is incorrect, contact support with the invoice or PayPal payment reference. We will investigate and correct verified billing errors.',
             },
             contact: {
               title: 'Contact',
@@ -767,9 +780,9 @@ export default {
           },
         },
         policies: {
-          title: 'Platform policies',
+          title: 'Terms & platform policies',
           subtitle:
-            'These policies apply to your use of the Foodluk SaaS product and related websites operated by Foodluk for marketing, billing, and support—not to policies you set for your own restaurant guests.',
+            'These terms apply to your use of the Foodluk SaaS product and related websites operated by Foodluk for marketing, billing, and support—not to policies you set for your own restaurant guests. Paying for a plan means you accept these terms and our Refund Policy.',
           sections: {
             acceptableUse: {
               title: 'Acceptable use',
@@ -778,6 +791,14 @@ export default {
             accounts: {
               title: 'Accounts and access',
               body: 'You are responsible for credentials, invited users, and role assignments under your account. Notify us promptly of unauthorized use. Features available to you may depend on your subscription tier and configuration.',
+            },
+            subscriptionBilling: {
+              title: 'Subscriptions and billing',
+              body: 'Foodluk offers monthly and yearly SaaS subscriptions billed in EUR through PayPal (display amounts in other currencies, if shown, are approximate). You authorize recurring charges for the interval you select until you cancel. Prices and plan features are described on the Pricing page and may change for future renewals with notice where required.',
+            },
+            cancellationsAndRefunds: {
+              title: 'Cancellations and refunds',
+              body: 'Cancel anytime from Settings → Billing. Access continues until the end of the current calendar month; future renewals stop. Monthly plans have no refund. Yearly plans may request a refund for unused full months after the current month; processing is within 15 days after that month cycle ends. Full details are in the Refund Policy and Subscription returns pages.',
             },
             content: {
               title: 'Your content',
@@ -790,31 +811,32 @@ export default {
             related: {
               title: 'Related documents',
               privacyPolicy: 'Privacy Policy',
-              subscriptionReturns: 'Subscription returns & exchanges',
+              refundPolicy: 'Refund Policy',
+              subscriptionReturns: 'Subscription returns & refunds',
               pricingPlans: 'Pricing & plans',
             },
           },
         },
         subscriptionReturns: {
-          title: 'Subscription returns & exchanges',
+          title: 'Subscription returns & refunds',
           subtitle:
-            'Guidance for Foodluk SaaS subscriptions (Starter, Growth, Scale). Exact terms may also appear in your order confirmation, invoice, or separate agreement.',
+            'How cancellations, returns, and refunds work for Foodluk SaaS subscriptions (Free with registration fee, Basic, Growth, Scale, Pro, Custom).',
           sections: {
             planChanges: {
               title: 'Plan changes (upgrade / downgrade)',
-              body: 'When you move to a higher tier, new limits and features typically apply from the start of the new billing period or immediately if your checkout flow specifies instant activation. Downgrades may take effect at the next renewal so you can finish the current paid period at the higher tier.',
+              body: 'Upgrades typically apply when payment succeeds. Downgrades usually take effect on the next renewal so you can finish the current paid period at the higher tier, unless checkout or an admin agreement says otherwise.',
             },
             cancellation: {
               title: 'Cancellation',
-              body: 'You may cancel future renewals according to the controls available in your billing experience (e.g. customer portal or support). Cancellation stops future charges; it does not erase historical invoices. Access to paid features may end when the current period ends unless otherwise stated.',
+              body: 'Cancel from Restaurant Settings → Billing. We cancel PayPal renewals so you are not charged again. Your restaurant remains usable until the last day of the current calendar month (or earlier if your paid period already ends sooner). Historical invoices are not deleted.',
             },
             refunds: {
-              title: 'Refunds & “returns”',
-              body: 'SaaS subscriptions are generally not “returned” like physical goods. Refunds, if any, are handled case-by-case where required by law or where we explicitly offer a money-back window in writing. Trials and promotional credits are not cash refunds unless stated.',
+              title: 'Refunds by billing interval',
+              body: 'Monthly: no refund after payment; cancel only stops the next charge and keeps access through month-end. Yearly: after cancel, use Request refund in Billing for unused full months after the current month (pro‑rated). Foodluk admin is emailed on request. Refunds are processed within 15 days after the current month-cycle expiration date; the expected date is shown when you request. Registration fees are generally non-refundable. Trials and promotional credits are not cash refunds unless we state otherwise in writing.',
             },
             billingDisputes: {
               title: 'Billing disputes',
-              body: 'If you believe a charge is incorrect, contact us promptly with the invoice or payment reference. We will investigate in good faith and correct clear billing errors where applicable.',
+              body: 'If you believe a charge is incorrect, contact us promptly with the invoice or PayPal reference. We will investigate in good faith and correct clear billing errors where applicable.',
             },
             contact: {
               title: 'Contact',
@@ -824,7 +846,7 @@ export default {
               bodyMiddle: 'or your named account contact. You can review current public plans on',
               pricingLink: 'Pricing',
               disclaimer:
-                'This page is informational. It does not replace a signed contract or statutory consumer rights in your country.',
+                'This page is informational and forms part of our commercial terms together with the Refund Policy and Platform policies. It does not replace statutory consumer rights that may apply in your country.',
             },
           },
         },
@@ -1281,6 +1303,34 @@ export default {
           toggleOnLabel: 'On',
           toggleOffLabel: 'Off',
           toggleAriaLabel: 'Auto-renew',
+          intervalLabel: 'Billing interval',
+          intervalMonthly: 'Monthly',
+          intervalYearly: 'Yearly',
+          cancelButton: 'Cancel subscription',
+          cancelDialogTitle: 'Cancel subscription?',
+          cancelConfirm:
+            'You keep access until the end of this month. No further charges. Monthly plans are not refundable.',
+          cancelSuccess: 'Subscription canceled. Access until {{date}}.',
+          cancelFailed: 'Could not cancel subscription.',
+          cancelRequestedLabel: 'Cancel requested',
+          cancelPendingHint:
+            'Cancellation scheduled. You can use the system until {{date}}. No further charges.',
+          refundButton: 'Request refund',
+          refundDialogTitle: 'Request refund?',
+          refundConfirm:
+            'Request a refund of {{amount}} for {{months}} unused month(s)? Access still ends at the end of this month.',
+          refundExpectedConfirm:
+            'Refund expected by {{date}} (within 15 days after the current month cycle ends). Foodluk admin will be notified by email.',
+          refundExpectedByLabel: 'Refund expected by',
+          refundRequestedLabel: 'Refund requested',
+          refundPendingHint:
+            'Refund request received. Processing is expected by {{date}} (within 15 days after this month cycle ends).',
+          contactSupportButton: 'Contact support',
+          refundSuccess: 'Refund request submitted. Expected by {{date}}.',
+          refundFailed: 'Could not process refund.',
+          refundedLabel: 'Refunded',
+          dialogOk: 'OK',
+          dialogCancel: 'Cancel',
         },
       },
     },
@@ -4107,6 +4157,21 @@ export default {
         searchPlaceholder: 'Search name, plan, or status',
         changePlan: 'Change plan',
         recordPayment: 'Record payment',
+        cancelSubscription: 'Cancel subscription',
+        cancelDialogTitle: 'Cancel subscription?',
+        cancelConfirm:
+          'Stops future charges. The restaurant keeps access until the end of this calendar month. Monthly plans are not refundable from here.',
+        cancelSuccess: 'Subscription canceled through end of month.',
+        cancelFailed: 'Could not cancel subscription.',
+        cancelPendingBadge: 'Cancel pending',
+        dialogOk: 'OK',
+        billingInterval: 'Billing interval',
+        intervalMonthly: 'Monthly',
+        intervalYearly: 'Yearly',
+        ownerCancelPendingHint:
+          'Cancellation is scheduled. Activating a plan clears the cancel request and restores renewals.',
+        ownerCancelCleared:
+          'Restaurant owner cancellation was cleared; renewals are active again.',
         backToRestaurants: 'Restaurants',
         savePlan: 'Save plan',
         saving: 'Saving…',
@@ -4114,7 +4179,8 @@ export default {
         planSaveFailed: 'Could not save the plan',
         paymentRecorded: 'Payment recorded',
         paymentSaveFailed: 'Could not record the payment',
-        planOnlyHint: 'This activates the plan, charges this price, and sets paid until.',
+        planOnlyHint:
+          'This activates the plan (monthly or yearly), charges this price, sets paid until, and clears any owner cancellation.',
         paymentOnlyHint: 'This adds a payment only. The plan stays as it is.',
         priceForRestaurant: 'Price for this restaurant',
         standardPriceHint: 'Standard price is {{price}}. Type another amount only for this restaurant.',
@@ -4133,6 +4199,28 @@ export default {
         plansStatusTitle: 'Plans & status',
         plansStatusDescription:
           'Edit trial windows and plan tiers for each tenant.',
+        refunds: {
+          title: 'Refunds',
+          description:
+            'Restaurants that requested a yearly refund after cancel. Mark Refund Done when processed, or Cancel to let them request again from billing.',
+          empty: 'No pending refund requests.',
+          loadError: 'Could not load refund requests.',
+          actionFailed: 'Could not update refund request.',
+          done: 'Refund Done',
+          cancel: 'Cancel',
+          cancelConfirm:
+            'Cancel this refund request? The restaurant can request a refund again from billing.',
+          doneSuccess:
+            'Refund marked done. Restaurant billing refund message cleared.',
+          cancelSuccess:
+            'Refund request canceled. Restaurant can request refund again if eligible.',
+          colRestaurant: 'Restaurant',
+          colPlan: 'Plan',
+          colAmount: 'Amount',
+          colRequested: 'Requested',
+          colExpected: 'Expected by',
+          colActions: 'Actions',
+        },
         noRestaurants: 'No restaurants yet.',
         colRestaurant: 'Restaurant',
         colSubdomain: 'Subdomain',
@@ -4555,6 +4643,13 @@ export default {
         dueToday: 'Due today',
         pkrApproxNote:
           'Amount shown in PKR is approximate. You will be billed in EUR.',
+        acceptPoliciesPrefix: 'I agree to the',
+        acceptPoliciesLink: 'Terms & platform policies',
+        acceptRefundPrefix: 'I have read and accept the',
+        acceptRefundLink: 'Refund Policy',
+        acceptRefundSuffix:
+          '(monthly: no refund; yearly: unused months after cancel).',
+        acceptRequired: 'Accept both policies to continue to payment.',
         billingNote:
           'Monthly billing for plan {{plan}}. PayPal manages your subscription and renewals.',
         signedInAs:

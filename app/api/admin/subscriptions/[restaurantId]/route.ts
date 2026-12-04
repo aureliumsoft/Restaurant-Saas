@@ -24,6 +24,7 @@ const patchSchema = z.object({
   agreedPrice: z.number().int().min(0).max(1_000_000).nullable().optional(),
   customSelectedModules: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
   registrationFeePaid: z.boolean().optional(),
+  billingInterval: z.enum(['monthly', 'yearly']).nullable().optional(),
 });
 
 function parseDate(s: string | null | undefined): Date | null | undefined {
@@ -68,6 +69,7 @@ export async function PATCH(
     agreedPrice,
     customSelectedModules,
     registrationFeePaid,
+    billingInterval,
   } = parsed.data;
 
   const normalizedModules =
@@ -87,6 +89,8 @@ export async function PATCH(
       agreedPrice,
       customSelectedModules: normalizedModules,
       registrationFeePaid,
+      billingInterval:
+        billingInterval === undefined ? undefined : billingInterval,
     });
 
     return NextResponse.json(

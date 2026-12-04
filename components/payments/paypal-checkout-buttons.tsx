@@ -271,6 +271,7 @@ export function PayPalCheckoutButtons({
     onApproved,
     onError,
     onCancel,
+    onProcessingChange,
   });
   latestRef.current = {
     amount,
@@ -283,12 +284,13 @@ export function PayPalCheckoutButtons({
     onApproved,
     onError,
     onCancel,
+    onProcessingChange,
   };
 
   const setProcessingState = (active: boolean, nextPhase: PaymentPhase = 'idle') => {
     setProcessing(active);
     setPhase(active ? nextPhase : 'idle');
-    onProcessingChange?.(active);
+    latestRef.current.onProcessingChange?.(active);
   };
 
   useEffect(() => {
@@ -320,7 +322,7 @@ export function PayPalCheckoutButtons({
         if (cancelled) return;
         const msg = e instanceof Error ? e.message : 'PayPal failed to load.';
         setError(msg);
-        onError?.(msg);
+        latestRef.current.onError?.(msg);
       } finally {
         if (!cancelled) setSdkLoading(false);
       }
@@ -328,7 +330,7 @@ export function PayPalCheckoutButtons({
     return () => {
       cancelled = true;
     };
-  }, [currency, onError, restaurantSlug]);
+  }, [currency, restaurantSlug]);
 
   useEffect(() => {
     if (!ready) return;

@@ -15,12 +15,18 @@ export async function applySubscriptionRenewal(opts: {
   idempotencyKey: string;
   previousPeriodEnd: Date | null;
   paypalNextBilling?: Date | null;
+  billingInterval?: 'monthly' | 'yearly';
+  paypalTransactionId?: string | null;
 }): Promise<RestaurantSubscription> {
   const periodStart = new Date();
   const periodEnd = resolveRenewalPeriodEnd(
     opts.paypalNextBilling ?? null,
     opts.previousPeriodEnd
   );
+
+  const txnFromKey = opts.idempotencyKey.match(/^paypal_sub_txn:(.+)$/)?.[1];
+  const paypalTransactionId =
+    opts.paypalTransactionId ?? txnFromKey ?? null;
 
   return db.$transaction(async (tx) => {
     const existing = await tx.subscriptionPayment.findFirst({
@@ -42,6 +48,7 @@ export async function applySubscriptionRenewal(opts: {
           periodStart,
           periodEnd,
           notes: opts.idempotencyKey,
+          paypalTransactionId,
         },
       });
     }
@@ -53,6 +60,14 @@ export async function applySubscriptionRenewal(opts: {
         currentPeriodEnd: periodEnd,
         adminPeriodEndAt: null,
         autoRenew: true,
+        ...(opts.billingInterval
+          ? { billingInterval: opts.billingInterval }
+          : {}),
+        cancelRequestedAt: null,
+        refundRequestedAt: null,
+        refundedAt: null,
+        refundAmount: null,
+        refundCurrency: null,
       },
     });
   });

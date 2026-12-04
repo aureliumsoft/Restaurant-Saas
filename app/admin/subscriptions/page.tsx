@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Loader2 } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
@@ -24,6 +25,17 @@ import {
   type ChangePlanSubscription,
 } from '@/components/admin/change-plan-dialog';
 import { RecordPaymentDialog } from '@/components/admin/record-payment-dialog';
+import { SubscriptionRefundsPanel } from '@/components/admin/subscription-refunds-panel';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,6 +55,9 @@ type Subscription = {
   agreedPrice?: number | null;
   customSelectedModules?: string[];
   registrationFeePaid?: boolean;
+  billingInterval?: string | null;
+  cancelRequestedAt?: string | null;
+  autoRenew?: boolean;
 } | null;
 
 type Row = {
@@ -54,6 +69,7 @@ type Row = {
 type CatalogPrice = {
   plan: string;
   price: number;
+  yearlyPrice?: number;
 };
 
 const ADMIN_TZ = getClientSubscriptionAdminTimezone();
@@ -80,6 +96,8 @@ export default function AdminSubscriptionsPage() {
   const [selected, setSelected] = useState<Row | null>(null);
   const [planRow, setPlanRow] = useState<Row | null>(null);
   const [payRow, setPayRow] = useState<Row | null>(null);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [canceling, setCanceling] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -180,12 +198,57 @@ export default function AdminSubscriptionsPage() {
     );
   }
 
+  const canAdminCancel = Boolean(
+    selected?.subscription &&
+      selected.subscription.plan !== 'FREE' &&
+      !selected.subscription.cancelRequestedAt &&
+      (selected.subscription.status === 'ACTIVE' ||
+        selected.subscription.status === 'PAST_DUE')
+  );
+
+  async function confirmAdminCancel() {
+    if (!selected) return;
+    setCancelDialogOpen(false);
+    setCanceling(true);
+    try {
+      const res = await axios.post<{
+        data?: { message?: string | null; accessEndsAt?: string };
+      }>(`/api/admin/subscriptions/${selected.id}/cancel`);
+      toast.success(
+        res.data.data?.message ??
+          t('admin.subscriptions.cancelSuccess', {
+            defaultValue: 'Subscription canceled through end of month.',
+          })
+      );
+      load();
+      setSelected(null);
+    } catch (err) {
+      const msg =
+        axios.isAxiosError(err) && typeof err.response?.data?.error === 'string'
+          ? err.response.data.error
+          : t('admin.subscriptions.cancelFailed', {
+              defaultValue: 'Could not cancel subscription.',
+            });
+      toast.error(msg);
+    } finally {
+      setCanceling(false);
+    }
+  }
+
   if (selected) {
     const status = selected.subscription?.status ?? t('admin.subscriptions.notSet');
     const until =
       selected.subscription?.status === 'TRIAL'
         ? formatPeriodEnd(selected.subscription.trialEndsAt)
         : formatPeriodEnd(selected.subscription?.currentPeriodEnd ?? null);
+    const intervalLabel =
+      selected.subscription?.billingInterval === 'yearly'
+        ? t('admin.subscriptions.intervalYearly', { defaultValue: 'Yearly' })
+        : selected.subscription?.billingInterval === 'monthly'
+          ? t('admin.subscriptions.intervalMonthly', {
+              defaultValue: 'Monthly',
+            })
+          : null;
     return (
       <div className="mx-auto w-full max-w-lg space-y-6">
         <div className="space-y-1.5">
@@ -201,20 +264,84 @@ export default function AdminSubscriptionsPage() {
           <p className="text-sm text-muted-foreground">
             {status}
             {' · '}
-            {selected.subscription ? planLabel(selected.subscription.plan) : t('admin.subscriptions.notSet')}
+            {selected.subscription
+              ? planLabel(selected.subscription.plan)
+              : t('admin.subscriptions.notSet')}
+            {intervalLabel ? ` · ${intervalLabel}` : ''}
             {' · '}
             {priceLabel(selected.subscription)}
             {until && until !== '—' ? ` · ${until}` : ''}
           </p>
+          {selected.subscription?.cancelRequestedAt ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+              {t('admin.subscriptions.ownerCancelPendingHint', {
+                defaultValue:
+                  'Cancellation scheduled by restaurant (or admin). Access until period end. Activating a plan clears this.',
+              })}
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-2">
           <Button type="button" onClick={() => setPlanRow(selected)}>
             {t('admin.subscriptions.changePlan')}
           </Button>
-          <Button type="button" variant="outline" onClick={() => setPayRow(selected)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPayRow(selected)}
+          >
             {t('admin.subscriptions.recordPayment')}
           </Button>
+          {canAdminCancel ? (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={canceling}
+              onClick={() => setCancelDialogOpen(true)}
+            >
+              {canceling ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              {t('admin.subscriptions.cancelSubscription', {
+                defaultValue: 'Cancel subscription',
+              })}
+            </Button>
+          ) : null}
         </div>
+
+        <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t('admin.subscriptions.cancelDialogTitle', {
+                  defaultValue: 'Cancel subscription?',
+                })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t('admin.subscriptions.cancelConfirm', {
+                  defaultValue:
+                    'Stops future charges. The restaurant keeps access until the end of this calendar month. Monthly plans are not refundable from here.',
+                })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button" disabled={canceling}>
+                {t('cancel')}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                type="button"
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={canceling}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void confirmAdminCancel();
+                }}
+              >
+                {t('admin.subscriptions.dialogOk', { defaultValue: 'OK' })}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     );
   }
@@ -289,18 +416,30 @@ export default function AdminSubscriptionsPage() {
                       </AdminTableCell>
                       <AdminTableCell>
                         {row.subscription ? (
-                          <Badge
-                            variant={
-                              row.subscription.status === 'ACTIVE'
-                                ? 'default'
-                                : row.subscription.status === 'TRIAL'
-                                  ? 'secondary'
-                                  : 'destructive'
-                            }
-                            className="rounded-md"
-                          >
-                            {row.subscription.status}
-                          </Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge
+                              variant={
+                                row.subscription.status === 'ACTIVE'
+                                  ? 'default'
+                                  : row.subscription.status === 'TRIAL'
+                                    ? 'secondary'
+                                    : 'destructive'
+                              }
+                              className="rounded-md"
+                            >
+                              {row.subscription.status}
+                            </Badge>
+                            {row.subscription.cancelRequestedAt ? (
+                              <Badge
+                                variant="outline"
+                                className="rounded-md border-amber-300 text-amber-800 dark:text-amber-200"
+                              >
+                                {t('admin.subscriptions.cancelPendingBadge', {
+                                  defaultValue: 'Cancel pending',
+                                })}
+                              </Badge>
+                            ) : null}
+                          </div>
                         ) : (
                           <AdminTableMuted>—</AdminTableMuted>
                         )}
@@ -314,6 +453,7 @@ export default function AdminSubscriptionsPage() {
         </CardContent>
       </Card>
 
+      <SubscriptionRefundsPanel />
     </div>
   );
 }

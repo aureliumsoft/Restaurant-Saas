@@ -328,6 +328,12 @@ export function fakeRestaurantSubscription() {
     adminPeriodEndAt: undefined,
     registrationFeePaidAt: undefined,
     registrationFeeAmount: undefined,
+    billingInterval: undefined,
+    cancelRequestedAt: undefined,
+    refundRequestedAt: undefined,
+    refundedAt: undefined,
+    refundAmount: undefined,
+    refundCurrency: undefined,
     updatedAt: faker.date.anytime(),
   };
 }
@@ -350,6 +356,12 @@ export function fakeRestaurantSubscriptionComplete() {
     registrationFeePaidAt: undefined,
     registrationFeeAmount: undefined,
     registrationFeeCurrency: 'EUR',
+    billingInterval: undefined,
+    cancelRequestedAt: undefined,
+    refundRequestedAt: undefined,
+    refundedAt: undefined,
+    refundAmount: undefined,
+    refundCurrency: undefined,
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),
   };
@@ -394,6 +406,7 @@ export function fakeSubscriptionPayment() {
     periodStart: undefined,
     periodEnd: undefined,
     notes: undefined,
+    paypalTransactionId: undefined,
     updatedAt: faker.date.anytime(),
   };
 }
@@ -408,6 +421,7 @@ export function fakeSubscriptionPaymentComplete() {
     periodStart: undefined,
     periodEnd: undefined,
     notes: undefined,
+    paypalTransactionId: undefined,
     recordedByUserId: undefined,
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),

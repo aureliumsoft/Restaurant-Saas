@@ -4,6 +4,13 @@ import { db } from '@/lib/db';
 import { isPayPalNetworkError } from '@/lib/paypal-network';
 import { getPayPalSubscriptionDetails } from '@/lib/paypal-subscriptions';
 import { requireRestaurantSession } from '@/lib/restaurant/require-session';
+import {
+  buildYearlyRefundPreview,
+  canCancelSubscription,
+  canRefundFromPreview,
+  expectedRefundByDate,
+  resolveBillingInterval,
+} from '@/lib/subscription-cancel-refund';
 import { processSubscriptionLifecycle } from '@/lib/subscription-lifecycle';
 import { isPeriodExpired } from '@/lib/subscription-period';
 
@@ -68,6 +75,16 @@ export async function GET(req: Request) {
     }
   }
 
+  const billingInterval = subscription
+    ? resolveBillingInterval(subscription, catalog)
+    : null;
+
+  const refundPreview =
+    subscription &&
+    (subscription.cancelRequestedAt || subscription.autoRenew === false)
+      ? await buildYearlyRefundPreview(restaurant.id)
+      : null;
+
   return NextResponse.json({
     data: {
       plan: subscription?.plan ?? null,
@@ -80,6 +97,31 @@ export async function GET(req: Request) {
       paypalSubscriptionId: subscription?.paypalSubscriptionId ?? null,
       paypalStatus,
       customSelectedModules: subscription?.customSelectedModules ?? [],
+      billingInterval,
+      cancelRequestedAt:
+        subscription?.cancelRequestedAt?.toISOString() ?? null,
+      refundRequestedAt:
+        subscription?.refundRequestedAt?.toISOString() ?? null,
+      refundedAt: subscription?.refundedAt?.toISOString() ?? null,
+      refundAmount:
+        subscription?.refundAmount != null
+          ? Number(subscription.refundAmount)
+          : null,
+      refundCurrency: subscription?.refundCurrency ?? null,
+      canCancel: canCancelSubscription(subscription),
+      canRefund: canRefundFromPreview(refundPreview),
+      refundPreviewAmount: refundPreview?.refundAmount ?? null,
+      refundPreviewCurrency: refundPreview?.currency ?? null,
+      refundPreviewMonths: refundPreview?.monthsRemaining ?? null,
+      refundExpectedBy:
+        refundPreview?.expectedRefundBy.toISOString() ??
+        (subscription?.refundRequestedAt
+          ? expectedRefundByDate(subscription.currentPeriodEnd).toISOString()
+          : null),
+      refundAccessEndsAt:
+        refundPreview?.accessEndsAt?.toISOString() ??
+        subscription?.currentPeriodEnd?.toISOString() ??
+        null,
       recentPayments: recentPayments.map((p) => ({
         ...p,
         amount: Number(p.amount),
