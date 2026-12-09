@@ -16,7 +16,15 @@ import { resolveRouteParams } from '@/lib/resolve-route-id';
 const selectableSet = new Set(CUSTOM_SELECTABLE_MODULE_IDS);
 
 const patchSchema = z.object({
-  plan: z.enum(['FREE', 'BASIC', 'GROWTH', 'SCALE', 'PRO', 'CUSTOM']),
+  plan: z.enum([
+    'FREE',
+    'ESSENTIAL',
+    'BASIC',
+    'GROWTH',
+    'SCALE',
+    'PRO',
+    'CUSTOM',
+  ]),
   status: z.enum(['ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELED']),
   trialEndsAt: z.string().max(40).nullable().optional(),
   currentPeriodEnd: z.string().max(40).nullable().optional(),

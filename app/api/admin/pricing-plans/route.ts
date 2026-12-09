@@ -12,7 +12,15 @@ import {
 } from '@/lib/subscription-catalog-pricing';
 
 const patchSchema = z.object({
-  plan: z.enum(['FREE', 'BASIC', 'GROWTH', 'SCALE', 'PRO', 'CUSTOM']),
+  plan: z.enum([
+    'FREE',
+    'ESSENTIAL',
+    'BASIC',
+    'GROWTH',
+    'SCALE',
+    'PRO',
+    'CUSTOM',
+  ]),
   name: z.string().trim().min(1).max(120),
   price: z.number().int().min(0),
   priceLabel: z.string().trim().min(1).max(120),
@@ -79,11 +87,12 @@ export async function GET(req: NextRequest) {
       FROM "SubscriptionCatalog"
       ORDER BY CASE "plan"
         WHEN 'FREE' THEN 1
-        WHEN 'BASIC' THEN 2
-        WHEN 'GROWTH' THEN 3
-        WHEN 'SCALE' THEN 4
-        WHEN 'PRO' THEN 5
-        WHEN 'CUSTOM' THEN 6
+        WHEN 'ESSENTIAL' THEN 2
+        WHEN 'BASIC' THEN 3
+        WHEN 'GROWTH' THEN 4
+        WHEN 'SCALE' THEN 5
+        WHEN 'PRO' THEN 6
+        WHEN 'CUSTOM' THEN 7
         ELSE 99
       END
     `);

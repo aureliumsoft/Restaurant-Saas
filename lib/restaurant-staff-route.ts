@@ -9,6 +9,8 @@ const EXTRA_STAFF_PREFIXES = [
   '/recommendations',
   '/no-access',
   '/kds-screen',
+  /** Free-plan dashboard (not listed as DASHBOARD_MODULES path). */
+  '/free-dashboard',
 ] as const;
 
 function staffPathPrefixes(): string[] {

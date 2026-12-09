@@ -29,6 +29,7 @@ function normalizePlan(plan: SubscriptionPlan | string | null): SubscriptionPlan
     key === SubscriptionPlan.SCALE ||
     key === SubscriptionPlan.PRO ||
     key === SubscriptionPlan.CUSTOM ||
+    key === SubscriptionPlan.ESSENTIAL ||
     key === SubscriptionPlan.FREE
   ) {
     return key as SubscriptionPlan;
@@ -290,7 +291,12 @@ export function entitlementsToClientPayload(e: Entitlements): {
     recommendations: canAccessModule(e, 'configuration'),
     roleBasedSettings: canAccessModule(e, 'usersRoles'),
     branding: canAccessModule(e, 'basicSettings') && e.caps.mainBanner,
-    advancedAnalytics: moduleLimitFlag(e, 'dashboard', 'days14', e.plan !== SubscriptionPlan.FREE),
+    advancedAnalytics: moduleLimitFlag(
+      e,
+      'dashboard',
+      'days14',
+      e.plan !== SubscriptionPlan.FREE && e.plan !== SubscriptionPlan.ESSENTIAL
+    ),
     mobileApp: canAccessModule(e, 'mobileApp'),
     modules,
     caps: e.caps,

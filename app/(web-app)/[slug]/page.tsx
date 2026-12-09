@@ -1,6 +1,7 @@
 import { WebAppStorefront } from '@/components/customer-app/web-app-storefront';
 import { PlanUpgradeScreen } from '@/components/premium/plan-upgrade-screen';
 import { getPublicModuleGate } from '@/lib/entitlements';
+import { redirectToViewMenuIfPaid } from '@/lib/menu/redirect-blocked-public-menu';
 import { loadRestaurantThemePrimary } from '@/lib/load-restaurant-theme-primary';
 
 export default async function WebAppBySlugPage({
@@ -9,7 +10,9 @@ export default async function WebAppBySlugPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const gate = await getPublicModuleGate(slug, 'website');
+  const decodedSlug = decodeURIComponent(slug);
+  await redirectToViewMenuIfPaid(decodedSlug, 'website');
+  const gate = await getPublicModuleGate(decodedSlug, 'website');
   if (gate.found && gate.paid) {
     return (
       <PlanUpgradeScreen

@@ -19,6 +19,7 @@ export const DASHBOARD_NAV_GROUPS: DashboardNavGroupDef[] = [
   {
     groupKey: 'catalog',
     moduleKeys: [
+      'menu',
       'categories',
       'variations',
       'product',
@@ -33,6 +34,6 @@ export const DASHBOARD_NAV_GROUPS: DashboardNavGroupDef[] = [
   },
   {
     groupKey: 'settingsGroup',
-    moduleKeys: ['settings'],
+    moduleKeys: ['settings', 'apps'],
   },
 ];

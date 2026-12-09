@@ -29,6 +29,8 @@ export const STOREFRONT_RESERVED_SEGMENTS = new Set([
   'kds',
   'kds-screen',
   'kiosk',
+  'menu',
+  'view-menu',
   'login',
   'no-access',
   'onboarding',

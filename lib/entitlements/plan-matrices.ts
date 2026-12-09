@@ -25,7 +25,21 @@ function buildModules(
   return out;
 }
 
+/** New Free starter (no registration fee). */
 const FREE_CAPS: PlanCaps = {
+  categories: 15,
+  variations: 0,
+  products: 30,
+  branches: 1,
+  users: 0,
+  roles: 0,
+  menuBanners: 0,
+  mainBanner: false,
+  onlinePaymentMethods: 0,
+};
+
+/** Essential = former Free (registration fee). */
+const ESSENTIAL_CAPS: PlanCaps = {
   categories: 5,
   variations: 3,
   products: 15,
@@ -86,8 +100,39 @@ export const PRO_CAPS: PlanCaps = {
   onlinePaymentMethods: null,
 };
 
-/** Free plan module matrix from product brief. */
+/** Free: dashboard, products, categories, settings only (menu /menu is ungated in nav). */
 export const FREE_MODULES = buildModules({
+  dashboard: m('limited', {
+    days7: true,
+    days14: false,
+    days30: false,
+    websiteButton: false,
+    kioskButton: false,
+    topSelling: false,
+    peakHours: false,
+    floorNow: false,
+    paymentMix: false,
+  }),
+  categories: m('limited'),
+  products: m('limited', { csvImport: false, csvExport: false }),
+  basicSettings: m('limited', {
+    websiteUrl: false,
+    kioskUrl: false,
+    orderChannelsLocked: true,
+    dineInChannel: false,
+    deliveryChannel: false,
+    kdsChannel: false,
+    websiteChannel: false,
+    orderDisplayChannel: false,
+    cardPaymentChannel: false,
+    onscreenKeyboard: false,
+    serviceCharges: false,
+  }),
+  // Tables / branches module is paid on Free (default branch still exists for menu).
+});
+
+/** Essential = former Free plan matrix (registration fee). */
+export const ESSENTIAL_MODULES = buildModules({
   dashboard: m('limited', {
     days7: true,
     days14: false,
@@ -393,6 +438,8 @@ export function capsForPlan(plan: SubscriptionPlan): PlanCaps {
       return { ...PRO_CAPS };
     case SubscriptionPlan.CUSTOM:
       return { ...BASIC_CAPS };
+    case SubscriptionPlan.ESSENTIAL:
+      return { ...ESSENTIAL_CAPS };
     case SubscriptionPlan.FREE:
     default:
       return { ...FREE_CAPS };
@@ -413,6 +460,8 @@ export function modulesForPlan(
       return { ...PRO_MODULES };
     case SubscriptionPlan.CUSTOM:
       return { ...CUSTOM_BASE_MODULES };
+    case SubscriptionPlan.ESSENTIAL:
+      return { ...ESSENTIAL_MODULES };
     case SubscriptionPlan.FREE:
     default:
       return { ...FREE_MODULES };

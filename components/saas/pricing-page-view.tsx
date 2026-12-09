@@ -237,6 +237,9 @@ export function PricingPageView({
               const isFeatured = planKey === 'GROWTH';
               const isCustom = planKey === 'CUSTOM';
               const isFree = planKey === 'FREE';
+              const isEssential = planKey === 'ESSENTIAL';
+              /** €0/mo card + optional one-time registration fee (Essential). */
+              const isZeroRecurring = isFree || isEssential;
 
               const paymentHref = buildPaymentHref(
                 plan.plan,
@@ -291,15 +294,17 @@ export function PricingPageView({
                   ) : null}
                   
                   <h2 className="text-3xl font-semibold">{plan.name}</h2>
-                  {isFree ? (
+                  {isZeroRecurring ? (
                     <div className="mt-2">
                       <p className="text-4xl font-bold tracking-tight text-fire-600 tabular-nums dark:text-fire-400">
                         {formatPrice(0)}
                         <span className="ml-1 text-base font-semibold text-zinc-500 dark:text-zinc-400">
-                          {t('marketingExtras.pricing.billing.perMonth')}
+                          {billingInterval === 'yearly'
+                            ? t('marketingExtras.pricing.billing.perYear')
+                            : t('marketingExtras.pricing.billing.perMonth')}
                         </span>
                       </p>
-                      {plan.price > 0 ? (
+                      {isEssential && plan.price > 0 ? (
                         <p className="mt-1 text-sm font-medium tabular-nums text-zinc-600 dark:text-zinc-300">
                           {t('marketingExtras.pricing.registrationFeeAmount', {
                             amount: formatPrice(plan.price),

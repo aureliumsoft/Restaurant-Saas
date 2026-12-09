@@ -210,6 +210,7 @@ export async function applyAdminSubscriptionUpdate(
     if (
       activating &&
       patch.plan !== SubscriptionPlan.FREE &&
+      patch.plan !== SubscriptionPlan.ESSENTIAL &&
       ownerCancelPending &&
       isPayPalConfigured() &&
       subscription.paypalSubscriptionId

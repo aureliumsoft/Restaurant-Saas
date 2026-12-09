@@ -16,6 +16,7 @@ import {
   FileBarChart,
   Wallet,
   ListOrdered,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { DASHBOARD_MODULES } from '@/constant/dashboardModules';
 import { NavItem } from '@/types/Navbar';
@@ -25,10 +26,12 @@ export const MODULE_ICONS: Record<
   LucideIcon
 > = {
   dashboard: Home,
+  apps: LayoutGrid,
   pos: ScanLine,
   kds: Monitor,
   'order-display': Tv,
   branched: Store,
+  menu: UtensilsCrossed,
   categories: FolderTree,
   product: Package,
   inventory: Boxes,

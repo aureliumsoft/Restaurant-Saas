@@ -1,6 +1,19 @@
 export default {
   translation: {
     language: 'Idioma',
+    public: {
+      viewMenu: {
+        viewOnly: 'Solo consulta',
+        loading: 'Cargando menú…',
+        loadFailed: 'Este menú no está disponible.',
+        empty: 'Todavía no hay nada en el menú de esta ubicación.',
+        back: 'Menú',
+        sizes: 'Tamaños',
+        required: 'Obligatorio',
+        noOrder: 'Este menú es solo para ver. Aquí no se pueden hacer pedidos.',
+        productMissing: 'Este producto no está en el menú.',
+      },
+    },
     customizePlus: 'Personalizar +',
     addPlus: 'Agregar +',
     cart: 'Carrito',
@@ -1443,12 +1456,14 @@ export default {
         settingsGroup: 'Configuración',
         modules: {
           dashboard: 'Panel',
+          apps: 'Apps',
           sales: 'Ventas',
           pos: 'TPV',
           kds: 'Cocina',
           orderDisplay: 'Pantalla de pedidos',
           branched: 'Sucursales',
           tables: 'Mesas',
+          menu: 'Menú',
           categories: 'Categorías',
           finalView: 'Diseño del menú',
           variations: 'Variaciones',
@@ -1461,6 +1476,29 @@ export default {
           settings: 'Ajustes',
           analytics: 'Analítica',
         },
+      },
+      free: {
+        title: 'Panel',
+        subtitle:
+          'Totales del catálogo y visitantes del QR del menú en el plan Gratis.',
+        products: 'Productos',
+        categories: 'Categorías',
+        visitors: 'Visitantes del QR del menú',
+        visitorsHint:
+          'Visitantes únicos (un conteo por visitante y día)',
+        trendTitle: 'Tendencia de visitantes',
+        trendSubtitle: 'Visitas al menú QR / ver menú por día',
+        days: '{{count}} días',
+        loadError: 'No se pudo cargar el panel.',
+      },
+      apps: {
+        title: 'Apps',
+        subtitle:
+          'Mejora el plan para desbloquear estos módulos. Funciones bloqueadas de tu plan actual.',
+        locked: 'Bloqueado',
+        cardHint: 'Incluido en planes superiores',
+        open: 'Abrir',
+        empty: 'No hay apps bloqueadas en este plan.',
       },
       common: {
         save: 'Guardar',
@@ -1800,6 +1838,33 @@ export default {
         discardConfirmDescription:
           'Tienes cambios sin guardar en Vista final. ¿Descartarlos y salir del modo edición?',
         discardChanges: 'Descartar cambios',
+      },
+      viewMenu: {
+        title: 'Menú',
+        description:
+          'Categorías visibles para los clientes en la sucursal seleccionada. Esta página es solo de consulta: pueden ver productos y precios, no hacer pedidos.',
+        missingBranch: 'Elige una sucursal y asegúrate de que el restaurante tenga un enlace público.',
+        branchLine: '{{branch}} · {{count}} productos en el menú',
+        empty: 'No hay categorías visibles para esta sucursal.',
+        productCount: '{{count}} productos',
+        qrTitle: 'QR del menú',
+        qrHint: 'Los clientes escanean esto para abrir el menú móvil de esta sucursal.',
+        copy: 'Copiar enlace',
+        download: 'Descargar QR',
+        copied: 'Enlace del menú copiado',
+        copyFailed: 'No se pudo copiar el enlace',
+        standTitle: 'Soporte de menú para imprimir',
+        standSize: 'JPG de 5 × 7 pulgadas para un soporte de QR en la mesa.',
+        standDownload: 'Descargar JPG',
+        standDownloaded: 'Archivo de impresión descargado',
+        standEyebrow: 'Menú',
+        standHeadline: 'Escanea el menú',
+        standScanHint: 'Abre la cámara y apúntala aquí',
+        standStep1: 'Abre la cámara',
+        standStep2: 'Escanea el código',
+        standStep3: 'Mira el menú',
+        standFooter: 'Solo consulta · Sin app',
+        poweredBy: 'Con la tecnología de Foodluk',
       },
       variations: {
         title: 'Variaciones',
@@ -4295,9 +4360,9 @@ export default {
         colPeriodEnds: 'Fin del periodo',
         colEdit: 'Editar',
         notSet: 'Sin definir',
-        catalogTitle: 'Catálogo de precios (6 planes)',
+        catalogTitle: 'Catálogo de precios (7 planes)',
         catalogDescription:
-          'Actualiza nombre, precio, descripción y funciones de Gratis, Básico, Crecimiento, Escala, Pro y Personalizado.',
+          'Actualiza nombre, precio, descripción y funciones de Gratis, Esencial, Básico, Crecimiento, Escala, Pro y Personalizado.',
         noCatalog: 'No se encontraron planes de precios.',
         colPlanKey: 'Clave del plan',
         colName: 'Nombre',
@@ -4307,6 +4372,7 @@ export default {
         spanish: 'Español',
         plans: {
           FREE: 'Gratis',
+          ESSENTIAL: 'Esencial',
           BASIC: 'Básico',
           GROWTH: 'Crecimiento',
           SCALE: 'Escala',

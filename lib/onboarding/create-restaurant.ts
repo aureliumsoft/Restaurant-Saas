@@ -17,16 +17,16 @@ export async function createRestaurantWithDefaults(opts: {
 
   await ensurePresetRolesAndOwnerEmployee(restaurant.id, opts.ownerUserId);
 
-  // Locked until registration fee (Free) or a paid plan is activated.
+  // Default Free plan: active with no registration fee; dashboard accessible.
   await db.restaurantSubscription.upsert({
     where: { restaurantId: restaurant.id },
     create: {
       restaurantId: restaurant.id,
       plan: 'FREE',
-      status: 'CANCELED',
+      status: 'ACTIVE',
       trialEndsAt: null,
       currentPeriodEnd: null,
-      autoRenew: true,
+      autoRenew: false,
       registrationFeePaid: false,
     },
     update: {},

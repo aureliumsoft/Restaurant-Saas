@@ -28,6 +28,33 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
     id: 'subcat_free',
     plan: 'FREE',
     name: bi('Free', 'Gratis'),
+    /** No registration fee — default starter for new restaurants. */
+    price: 0,
+    yearlyPrice: 0,
+    priceLabel: bi('€0/mo', '0 €/mes'),
+    description: bi(
+      'Free starter — dashboard, menu catalog, and settings with product/category limits. No registration fee.',
+      'Plan inicial gratis — panel, catálogo de menú y ajustes con límites de productos/categorías. Sin cuota de registro.'
+    ),
+    features: [
+      bi('No registration fee', 'Sin cuota de registro'),
+      bi('Dashboard', 'Panel'),
+      bi(
+        'Up to 15 categories / 30 products',
+        'Hasta 15 categorías / 30 productos'
+      ),
+      bi('View menu', 'Ver menú'),
+      bi('Settings', 'Ajustes'),
+      bi(
+        'POS, KDS, website & more require upgrade',
+        'TPV, KDS, web y más requieren mejora'
+      ),
+    ],
+  },
+  {
+    id: 'subcat_essential',
+    plan: 'ESSENTIAL',
+    name: bi('Essential', 'Esencial'),
     /** One-time registration fee amount (card shows €0/mo + this fee). */
     price: 3,
     yearlyPrice: 0,
@@ -65,7 +92,7 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
       'Local pequeño — añade KDS y límites de catálogo algo mayores.'
     ),
     features: [
-      bi('Everything useful in Free, plus KDS', 'Lo útil de Gratis, más KDS'),
+      bi('Everything useful in Essential, plus KDS', 'Lo útil de Esencial, más KDS'),
       bi('Dashboard 7D / 14D / 30D', 'Panel 7D / 14D / 30D'),
       bi(
         'Up to 15 categories / 5 variations / 35 products',

@@ -44,6 +44,7 @@ enum RecommendationMultipleMode {
 
 enum SubscriptionPlan {
   FREE
+  ESSENTIAL
   BASIC
   GROWTH
   SCALE
@@ -228,6 +229,25 @@ model Restaurant {
   ingredients            Ingredient[]
   ingredientStockEntries IngredientStockEntry[]
   expenses               Expense[]
+  menuQrVisits           MenuQrVisit[]
+}
+
+/// Anonymous daily unique visitor for public view-menu / QR scans (Free dashboard).
+model MenuQrVisit {
+  id           String   @id @default(cuid())
+  restaurantId String
+  branchId     String?
+  visitorId    String
+  /// UTC calendar day `yyyy-MM-dd` for one-visit-per-day dedupe.
+  visitDay     String
+  visitedAt    DateTime @default(now())
+  userAgent    String?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, visitorId, visitDay])
+  @@index([restaurantId, visitedAt])
+  @@index([restaurantId, visitDay])
 }
 
 enum CustomerPaymentProvider {
@@ -452,7 +472,7 @@ model PosShift {
 model RestaurantSubscription {
   id                   String             @id @default(uuid())
   restaurantId         String             @unique
-  /// Default matches SubscriptionPlan enum (FREE…CUSTOM; STARTER removed).
+  /// Default matches SubscriptionPlan enum (FREE…CUSTOM).
   plan                 SubscriptionPlan   @default(FREE)
   status               SubscriptionStatus @default(TRIAL)
   trialEndsAt          DateTime?

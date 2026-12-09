@@ -76,6 +76,7 @@ const ADMIN_TZ = getClientSubscriptionAdminTimezone();
 
 const PLAN_I18N: Record<string, string> = {
   FREE: 'admin.subscriptions.plans.FREE',
+  ESSENTIAL: 'admin.subscriptions.plans.ESSENTIAL',
   BASIC: 'admin.subscriptions.plans.BASIC',
   GROWTH: 'admin.subscriptions.plans.GROWTH',
   SCALE: 'admin.subscriptions.plans.SCALE',
@@ -201,6 +202,7 @@ export default function AdminSubscriptionsPage() {
   const canAdminCancel = Boolean(
     selected?.subscription &&
       selected.subscription.plan !== 'FREE' &&
+      selected.subscription.plan !== 'ESSENTIAL' &&
       !selected.subscription.cancelRequestedAt &&
       (selected.subscription.status === 'ACTIVE' ||
         selected.subscription.status === 'PAST_DUE')

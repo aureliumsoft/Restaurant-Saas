@@ -84,7 +84,9 @@ export function PaymentCheckoutClient({
 
   const isCustom = plan.toUpperCase() === 'CUSTOM';
   const isFree = plan.toUpperCase() === 'FREE';
-  const isRegistrationFee = isFree && typeof priceMajor === 'number' && priceMajor > 0;
+  const isEssential = plan.toUpperCase() === 'ESSENTIAL';
+  const isRegistrationFee =
+    isEssential && typeof priceMajor === 'number' && priceMajor > 0;
   const showPkrNote = displayCurrency === 'PKR';
   const legalAccepted = acceptedPolicies && acceptedRefund;
   const paymentBlocked = !legalAccepted;
@@ -358,13 +360,28 @@ export function PaymentCheckoutClient({
                 defaultEmail={userEmail ?? ''}
                 restaurantId={restaurantId ?? null}
               />
-            ) : isFree && !isRegistrationFee ? (
+            ) : isEssential && !isRegistrationFee ? (
               <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
                 {t('marketingExtras.checkout.registrationFeeMissing', {
                   defaultValue:
                     'Registration fee is not configured. Choose a paid plan or contact support.',
                 })}
               </p>
+            ) : isFree ? (
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => {
+                  router.replace(restaurantId ? '/dashboard' : '/register');
+                  router.refresh();
+                }}
+              >
+                {t('marketingExtras.checkout.startFreePlan', {
+                  defaultValue: restaurantId
+                    ? 'Continue to dashboard'
+                    : 'Create free account',
+                })}
+              </Button>
             ) : stripeReady && amount > 0 && restaurantId && isRegistrationFee ? (
               <PayPalCheckoutButtons
                 amount={amount}
@@ -375,7 +392,7 @@ export function PaymentCheckoutClient({
                 source="subscription"
                 metadata={{
                   restaurantId,
-                  plan: 'FREE',
+                  plan: 'ESSENTIAL',
                   kind: 'registration_fee',
                 }}
                 disabled={loading || paymentBlocked}

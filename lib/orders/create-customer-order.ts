@@ -143,10 +143,11 @@ function buildAddressSnapshot(
   orderType: 'delivery' | 'pickUp',
   info: z.infer<typeof orderInfoSchema>,
   cutlery: boolean,
-  comment?: string
+  comment?: string,
+  sourceLabel = 'Online'
 ): string {
   const lines: string[] = [
-    'Source: Online',
+    `Source: ${sourceLabel}`,
     `Fulfillment: ${orderType === 'delivery' ? 'Delivery' : 'Pick-up'}`,
   ];
 
@@ -202,6 +203,8 @@ export async function createCustomerOrder(options: {
   idempotencyKey?: string | null;
   /** Payment already captured (Stripe / PayPal / wallet). Never fail the sale on stock. */
   paidExternally?: boolean;
+  /** Phone orders are punched by the local call agent and do not require the website to be enabled. */
+  origin?: 'online' | 'phone';
 }): Promise<CreateCustomerOrderResult> {
   const {
     restaurantSlug,
@@ -231,8 +234,9 @@ export async function createCustomerOrder(options: {
     return { ok: false, status: 404, error: 'Restaurant not found' };
   }
 
+  const origin = options.origin === 'phone' ? 'phone' : 'online';
   const fulfillmentSettings = parseRestaurantFulfillmentSettings(restaurant);
-  if (!fulfillmentSettings.websiteEnabled) {
+  if (origin !== 'phone' && !fulfillmentSettings.websiteEnabled) {
     return {
       ok: false,
       status: 403,
@@ -354,7 +358,8 @@ export async function createCustomerOrder(options: {
     orderType,
     orderInfo,
     cutlery,
-    comment
+    comment,
+    origin === 'phone' ? 'Phone call' : 'Online'
   );
   const customerName =
     orderInfo.addressName?.trim() ||

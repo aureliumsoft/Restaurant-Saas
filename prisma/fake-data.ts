@@ -109,6 +109,25 @@ export function fakeRestaurantComplete() {
     customerPaymentProvider: CustomerPaymentProvider.NONE,
   };
 }
+export function fakeMenuQrVisit() {
+  return {
+    branchId: undefined,
+    visitorId: faker.lorem.words(5),
+    visitDay: faker.lorem.words(5),
+    userAgent: undefined,
+  };
+}
+export function fakeMenuQrVisitComplete() {
+  return {
+    id: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    branchId: undefined,
+    visitorId: faker.lorem.words(5),
+    visitDay: faker.lorem.words(5),
+    visitedAt: new Date(),
+    userAgent: undefined,
+  };
+}
 export function fakeRestaurantPayPalCredentials() {
   return {
     clientId: faker.lorem.words(5),
@@ -368,7 +387,7 @@ export function fakeRestaurantSubscriptionComplete() {
 }
 export function fakeSubscriptionCatalog() {
   return {
-    plan: faker.helpers.arrayElement([SubscriptionPlan.FREE, SubscriptionPlan.BASIC, SubscriptionPlan.GROWTH, SubscriptionPlan.SCALE, SubscriptionPlan.PRO, SubscriptionPlan.CUSTOM] as const),
+    plan: faker.helpers.arrayElement([SubscriptionPlan.FREE, SubscriptionPlan.ESSENTIAL, SubscriptionPlan.BASIC, SubscriptionPlan.GROWTH, SubscriptionPlan.SCALE, SubscriptionPlan.PRO, SubscriptionPlan.CUSTOM] as const),
     name: faker.person.fullName(),
     price: faker.number.int(),
     priceLabel: faker.lorem.words(5),
@@ -382,7 +401,7 @@ export function fakeSubscriptionCatalog() {
 export function fakeSubscriptionCatalogComplete() {
   return {
     id: faker.string.uuid(),
-    plan: faker.helpers.arrayElement([SubscriptionPlan.FREE, SubscriptionPlan.BASIC, SubscriptionPlan.GROWTH, SubscriptionPlan.SCALE, SubscriptionPlan.PRO, SubscriptionPlan.CUSTOM] as const),
+    plan: faker.helpers.arrayElement([SubscriptionPlan.FREE, SubscriptionPlan.ESSENTIAL, SubscriptionPlan.BASIC, SubscriptionPlan.GROWTH, SubscriptionPlan.SCALE, SubscriptionPlan.PRO, SubscriptionPlan.CUSTOM] as const),
     name: faker.person.fullName(),
     price: faker.number.int(),
     priceLabel: faker.lorem.words(5),

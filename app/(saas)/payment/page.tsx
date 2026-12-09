@@ -85,20 +85,23 @@ export default async function PaymentPage({ searchParams }: PaymentPageProps) {
 
   const isCustom = plan === SubscriptionPlan.CUSTOM;
   const isFree = plan === SubscriptionPlan.FREE;
-  // Free uses catalog.price as one-time registration fee (not a free quote).
+  const isEssential = plan === SubscriptionPlan.ESSENTIAL;
+  // Essential uses catalog.price as one-time registration fee.
   const isQuote = isCustom;
   const registrationFeeMajor =
-    isFree && Number.isFinite(catalog.price) && catalog.price > 0
+    isEssential && Number.isFinite(catalog.price) && catalog.price > 0
       ? catalog.price
       : null;
-  const priceMajor = isFree
+  const priceMajor = isEssential
     ? registrationFeeMajor
-    : Number.isFinite(finalAmount) && finalAmount > 0
-      ? finalAmount
-      : null;
+    : isFree
+      ? 0
+      : Number.isFinite(finalAmount) && finalAmount > 0
+        ? finalAmount
+        : null;
   const priceLabel = isQuote
     ? catalog.priceLabel
-    : isFree
+    : isFree || isEssential
       ? catalog.priceLabel
       : bilingualPlanPriceLabel(finalAmount, interval);
 

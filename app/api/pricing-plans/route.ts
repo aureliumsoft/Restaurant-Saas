@@ -38,11 +38,12 @@ export async function GET() {
       FROM "SubscriptionCatalog"
       ORDER BY CASE "plan"
         WHEN 'FREE' THEN 1
-        WHEN 'BASIC' THEN 2
-        WHEN 'GROWTH' THEN 3
-        WHEN 'SCALE' THEN 4
-        WHEN 'PRO' THEN 5
-        WHEN 'CUSTOM' THEN 6
+        WHEN 'ESSENTIAL' THEN 2
+        WHEN 'BASIC' THEN 3
+        WHEN 'GROWTH' THEN 4
+        WHEN 'SCALE' THEN 5
+        WHEN 'PRO' THEN 6
+        WHEN 'CUSTOM' THEN 7
         ELSE 99
       END
     `);

@@ -27,6 +27,7 @@ import { useBranchContext } from '@/hooks/use-branch-context';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useRestaurantFulfillmentSettings } from '@/hooks/use-restaurant-fulfillment-settings';
 import { PremiumDisabledControl } from '@/components/premium/premium-disabled-control';
+import { PremiumGate } from '@/components/premium/premium-gate';
 import { PlanCapOverLimitBanner } from '@/components/premium/plan-cap-over-limit-banner';
 import { TablesModule } from '@/components/dashboard/tables/tables-module';
 import {
@@ -114,7 +115,8 @@ export function BranchedPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const weekdayLabels = useMemo(() => weekdayLabelsFor(t), [t]);
   const { plan } = useStaffPermissions();
-  const { canCreateMore, isOverCap } = useEntitlements();
+  const { canCreateMore, isOverCap, isPaid } = useEntitlements();
+  const tablesPaid = isPaid('branches');
   const { regional } = useOwnerRestaurantRegional();
   const { branches: scopedBranches } = useBranchContext();
   const { settings: fulfillmentSettings } = useRestaurantFulfillmentSettings();
@@ -529,11 +531,13 @@ export function BranchedPage({ embedded = false }: { embedded?: boolean }) {
       {selectedBranch ? (
         <div className="mt-6 space-y-3">
           {fulfillmentSettings.dineInEnabled ? (
-            <TablesModule
-              branchId={selectedBranch.id}
-              branchUrlId={selectedBranchUrlId}
-              branchName={selectedBranch.name}
-            />
+            <PremiumGate locked={tablesPaid}>
+              <TablesModule
+                branchId={selectedBranch.id}
+                branchUrlId={selectedBranchUrlId}
+                branchName={selectedBranch.name}
+              />
+            </PremiumGate>
           ) : (
             <Card>
               <CardContent className="space-y-3 p-6">

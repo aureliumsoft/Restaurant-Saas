@@ -117,7 +117,7 @@ export async function seedSubscriptionPlans(
   }
 
   console.log(
-    `[seed:pricing] Upserted ${plans.length} plans (FREE…CUSTOM)` +
+    `[seed:pricing] Upserted ${plans.length} plans (FREE…ESSENTIAL…CUSTOM)` +
       (preserveDiscounts ? '; preserved existing discounts' : '; replaced discounts from seed') +
       '; PayPal catalog ids left unchanged'
   );

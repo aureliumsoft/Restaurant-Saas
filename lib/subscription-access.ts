@@ -25,10 +25,48 @@ function periodWarning(
     : `Your subscription expires in ${days} day(s).`;
 }
 
+function evaluateActiveOrTrial(input: {
+  status: string;
+  trialEndsMs: number | null;
+  periodEndsMs: number | null;
+  /** Lifetime ACTIVE with null period end (Free / Essential after fee). */
+  allowNullPeriodLifetime: boolean;
+}): AccessResult {
+  const { status, trialEndsMs, periodEndsMs, allowNullPeriodLifetime } = input;
+
+  if (status === 'TRIAL') {
+    if (trialEndsMs == null || trialEndsMs < Date.now()) {
+      return { allowed: false, reason: 'trial_expired', warning: null };
+    }
+    return {
+      allowed: true,
+      reason: 'ok',
+      warning: periodWarning(trialEndsMs, 'trial'),
+    };
+  }
+
+  if (status === 'ACTIVE') {
+    if (periodEndsMs != null && periodEndsMs < Date.now()) {
+      return { allowed: false, reason: 'subscription_expired', warning: null };
+    }
+    if (periodEndsMs == null && !allowNullPeriodLifetime) {
+      return { allowed: true, reason: 'ok', warning: null };
+    }
+    return {
+      allowed: true,
+      reason: 'ok',
+      warning: periodWarning(periodEndsMs, 'subscription'),
+    };
+  }
+
+  return { allowed: false, reason: 'inactive_status', warning: null };
+}
+
 /**
  * Dashboard entry gate.
- * - Non-FREE plans: TRIAL/ACTIVE with valid period (unchanged).
- * - FREE plan: requires registrationFeePaid, then ACTIVE (no expiry) or valid TRIAL.
+ * - FREE: no registration fee; ACTIVE (lifetime) or valid TRIAL.
+ * - ESSENTIAL: requires registrationFeePaid, then ACTIVE (no expiry) or valid TRIAL.
+ * - Other plans: TRIAL/ACTIVE with valid period.
  */
 export function evaluateSubscriptionAccess(input: {
   status: string;
@@ -41,7 +79,6 @@ export function evaluateSubscriptionAccess(input: {
     return { allowed: false, reason: 'no_subscription', warning: null };
   }
 
-  const now = Date.now();
   const status = String(input.status ?? '').toUpperCase();
   const plan = String(input.plan ?? 'FREE').toUpperCase();
   const registrationFeePaid = Boolean(input.registrationFeePaid);
@@ -50,44 +87,36 @@ export function evaluateSubscriptionAccess(input: {
     ? input.currentPeriodEnd.getTime()
     : null;
 
-  // Paid / non-Free plans: existing period rules (registration fee not required).
-  if (plan !== 'FREE') {
-    if (status === 'TRIAL') {
-      if (trialEndsMs == null || trialEndsMs < now) {
-        return { allowed: false, reason: 'trial_expired', warning: null };
-      }
-      return {
-        allowed: true,
-        reason: 'ok',
-        warning: periodWarning(trialEndsMs, 'trial'),
-      };
-    }
-
-    if (status === 'ACTIVE') {
-      if (periodEndsMs != null && periodEndsMs < now) {
-        return { allowed: false, reason: 'subscription_expired', warning: null };
-      }
-      return {
-        allowed: true,
-        reason: 'ok',
-        warning: periodWarning(periodEndsMs, 'subscription'),
-      };
-    }
-
-    return { allowed: false, reason: 'inactive_status', warning: null };
+  // New Free: no registration fee; lifetime ACTIVE with null period end.
+  if (plan === 'FREE') {
+    return evaluateActiveOrTrial({
+      status,
+      trialEndsMs,
+      periodEndsMs,
+      allowNullPeriodLifetime: true,
+    });
   }
 
-  // Free plan: one-time registration fee unlock.
-  if (!registrationFeePaid) {
-    return {
-      allowed: false,
-      reason: 'registration_fee_required',
-      warning: null,
-    };
+  // Essential: one-time registration fee unlock (former Free).
+  if (plan === 'ESSENTIAL') {
+    if (!registrationFeePaid) {
+      return {
+        allowed: false,
+        reason: 'registration_fee_required',
+        warning: null,
+      };
+    }
+    return evaluateActiveOrTrial({
+      status,
+      trialEndsMs,
+      periodEndsMs,
+      allowNullPeriodLifetime: true,
+    });
   }
 
+  // Paid plans: existing period rules (registration fee not required).
   if (status === 'TRIAL') {
-    if (trialEndsMs == null || trialEndsMs < now) {
+    if (trialEndsMs == null || trialEndsMs < Date.now()) {
       return { allowed: false, reason: 'trial_expired', warning: null };
     }
     return {
@@ -98,8 +127,7 @@ export function evaluateSubscriptionAccess(input: {
   }
 
   if (status === 'ACTIVE') {
-    // null period end = lifetime Free after registration fee.
-    if (periodEndsMs != null && periodEndsMs < now) {
+    if (periodEndsMs != null && periodEndsMs < Date.now()) {
       return { allowed: false, reason: 'subscription_expired', warning: null };
     }
     return {

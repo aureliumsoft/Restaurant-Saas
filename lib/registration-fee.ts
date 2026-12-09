@@ -2,7 +2,7 @@ import { SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 
 import { db } from '@/lib/db';
 
-/** Apply one-time registration fee unlock for Free plan access. */
+/** Apply one-time registration fee unlock for Essential plan access. */
 export async function markRegistrationFeePaid(opts: {
   restaurantId: string;
   amount: number;
@@ -26,7 +26,7 @@ export async function markRegistrationFeePaid(opts: {
     where: { restaurantId: opts.restaurantId },
     create: {
       restaurantId: opts.restaurantId,
-      plan: SubscriptionPlan.FREE,
+      plan: SubscriptionPlan.ESSENTIAL,
       status: SubscriptionStatus.ACTIVE,
       trialEndsAt: null,
       currentPeriodEnd: null,
@@ -37,7 +37,7 @@ export async function markRegistrationFeePaid(opts: {
       autoRenew: false,
     },
     update: {
-      plan: SubscriptionPlan.FREE,
+      plan: SubscriptionPlan.ESSENTIAL,
       status: SubscriptionStatus.ACTIVE,
       trialEndsAt: null,
       currentPeriodEnd: null,
@@ -66,7 +66,7 @@ export async function markRegistrationFeePaid(opts: {
   return subscription;
 }
 
-/** Mark registration fee paid when activating a non-Free subscription (no extra charge). */
+/** Mark registration fee paid when activating a paid / Essential subscription (no extra charge). */
 export async function ensureRegistrationFeeFlagOnPaidPlan(
   restaurantId: string
 ) {

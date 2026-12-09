@@ -26,7 +26,14 @@ import { cn } from '@/lib/utils';
 
 export type CatalogPlan = {
   id: string;
-  plan: 'FREE' | 'BASIC' | 'GROWTH' | 'SCALE' | 'PRO' | 'CUSTOM';
+  plan:
+    | 'FREE'
+    | 'ESSENTIAL'
+    | 'BASIC'
+    | 'GROWTH'
+    | 'SCALE'
+    | 'PRO'
+    | 'CUSTOM';
   name: string;
   price: number;
   priceLabel: string;
@@ -50,6 +57,7 @@ type Props = {
 
 const PLAN_ACCENTS: Record<CatalogPlan['plan'], string> = {
   FREE: '#64748b',
+  ESSENTIAL: '#475569',
   BASIC: '#0ea5e9',
   GROWTH: '#7c3aed',
   SCALE: '#ed6e40',
@@ -167,7 +175,10 @@ export function PlanEditDialog({ open, onOpenChange, plan, onSaved }: Props) {
   const [yearlyTouched, setYearlyTouched] = useState(false);
 
   const accent = plan ? PLAN_ACCENTS[plan.plan] : '#7c3aed';
-  const isQuotePlan = plan?.plan === 'FREE' || plan?.plan === 'CUSTOM';
+  const isQuotePlan =
+    plan?.plan === 'FREE' ||
+    plan?.plan === 'ESSENTIAL' ||
+    plan?.plan === 'CUSTOM';
 
   useEffect(() => {
     if (!open || !plan) return;

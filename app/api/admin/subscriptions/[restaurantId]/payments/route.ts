@@ -126,8 +126,8 @@ export async function POST(
         sub = await tx.restaurantSubscription.create({
           data: {
             restaurantId,
-            plan: 'FREE',
-            status: markRegistrationFee ? 'ACTIVE' : 'CANCELED',
+            plan: markRegistrationFee ? 'ESSENTIAL' : 'FREE',
+            status: markRegistrationFee ? 'ACTIVE' : 'ACTIVE',
             registrationFeePaid: markRegistrationFee,
             registrationFeePaidAt: markRegistrationFee ? paidAt : null,
             registrationFeeAmount: markRegistrationFee
@@ -152,7 +152,7 @@ export async function POST(
                   registrationFeePaidAt: paidAt,
                   registrationFeeAmount: parsed.data.amount,
                   registrationFeeCurrency: currency,
-                  plan: 'FREE' as const,
+                  plan: 'ESSENTIAL' as const,
                   currentPeriodEnd: null,
                   trialEndsAt: null,
                 }

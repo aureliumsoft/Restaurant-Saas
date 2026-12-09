@@ -13,6 +13,8 @@ export const MARKETING_ANALYTICS_SKIP_PREFIXES = [
   '/branched',
   '/tables',
   '/categories',
+  '/menu',
+  '/view-menu',
   '/variations',
   '/product',
   '/configurations',

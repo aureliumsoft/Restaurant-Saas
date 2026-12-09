@@ -136,7 +136,7 @@ export function RecordPaymentDialog({
             <span>
               {t('admin.subscriptions.markRegistrationFee', {
                 defaultValue:
-                  'Mark as registration fee (unlock Free plan dashboard access)',
+                  'Mark as registration fee (unlock Essential plan dashboard access)',
               })}
             </span>
           </label>

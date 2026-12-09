@@ -312,12 +312,14 @@ export function SubscriptionEditDialog({
         notes: notes.trim() || null,
         customSelectedModules: plan === 'CUSTOM' ? [...selectedModules] : [],
         registrationFeePaid,
-        billingInterval: plan === 'FREE' ? null : billingInterval,
+        billingInterval:
+          plan === 'FREE' || plan === 'ESSENTIAL' ? null : billingInterval,
       });
       toast.success(te('saveSuccess'));
       if (
         status === 'ACTIVE' &&
         plan !== 'FREE' &&
+        plan !== 'ESSENTIAL' &&
         subscription?.cancelRequestedAt
       ) {
         toast.info(
@@ -454,6 +456,9 @@ export function SubscriptionEditDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="FREE">{planLabel('FREE')}</SelectItem>
+                      <SelectItem value="ESSENTIAL">
+                        {planLabel('ESSENTIAL')}
+                      </SelectItem>
                       <SelectItem value="BASIC">{planLabel('BASIC')}</SelectItem>
                       <SelectItem value="GROWTH">{planLabel('GROWTH')}</SelectItem>
                       <SelectItem value="SCALE">{planLabel('SCALE')}</SelectItem>
@@ -475,7 +480,7 @@ export function SubscriptionEditDialog({
                     </SelectContent>
                   </Select>
                 </FormField>
-                {plan !== 'FREE' ? (
+                {plan !== 'FREE' && plan !== 'ESSENTIAL' ? (
                   <FormField
                     label={te('billingInterval', {
                       defaultValue: 'Billing interval',

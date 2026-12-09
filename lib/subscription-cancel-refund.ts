@@ -122,7 +122,12 @@ export function canCancelSubscription(
   opts?: { allowAdmin?: boolean }
 ): boolean {
   if (!sub) return false;
-  if (sub.plan === SubscriptionPlan.FREE) return false;
+  if (
+    sub.plan === SubscriptionPlan.FREE ||
+    sub.plan === SubscriptionPlan.ESSENTIAL
+  ) {
+    return false;
+  }
   if (sub.cancelRequestedAt) return false;
   if (
     sub.status !== SubscriptionStatus.ACTIVE &&

@@ -21,7 +21,7 @@ const bodySchema = z.object({
 });
 
 /**
- * Captures a platform PayPal one-time order and unlocks Free plan via registration fee.
+ * Captures a platform PayPal one-time order and unlocks Essential via registration fee.
  */
 export async function POST(req: NextRequest) {
   if (!isPayPalConfigured()) {
@@ -66,14 +66,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const freeCatalog = await db.subscriptionCatalog.findUnique({
-    where: { plan: 'FREE' },
+  const essentialCatalog = await db.subscriptionCatalog.findUnique({
+    where: { plan: 'ESSENTIAL' },
     select: { price: true },
   });
-  const expectedAmount = freeCatalog?.price ?? 0;
+  const expectedAmount = essentialCatalog?.price ?? 0;
   if (!(expectedAmount > 0)) {
     return NextResponse.json(
-      { error: 'Registration fee is not configured (Free catalog price must be > 0).' },
+      {
+        error:
+          'Registration fee is not configured (Essential catalog price must be > 0).',
+      },
       { status: 400 }
     );
   }

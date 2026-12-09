@@ -31,7 +31,8 @@ export function planFeaturesFromEntitlements(e: Entitlements): PlanFeatureMatrix
     advancedAnalytics:
       e.modules.dashboard.access !== 'paid' &&
       (e.modules.dashboard.limits?.days14 === true ||
-        e.plan !== SubscriptionPlan.FREE),
+        (e.plan !== SubscriptionPlan.FREE &&
+          e.plan !== SubscriptionPlan.ESSENTIAL)),
     mobileApp: canAccessModule(e, 'mobileApp'),
   };
 }

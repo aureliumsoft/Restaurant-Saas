@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { getPublicModuleGate } from '@/lib/entitlements';
 import { kioskBasePath } from '@/lib/kiosk-path';
+import { redirectToViewMenuIfPaid } from '@/lib/menu/redirect-blocked-public-menu';
 
 import { FeatureDisabledScreen } from '@/components/common/feature-disabled-screen';
 import { PlanUpgradeScreen } from '@/components/premium/plan-upgrade-screen';
@@ -17,6 +18,7 @@ export default async function KioskBranchPickerPage({ params }: Props) {
   const { slug: rawSlug } = await params;
   const slug = decodeURIComponent(rawSlug);
 
+  await redirectToViewMenuIfPaid(slug, 'kiosk');
   const planGate = await getPublicModuleGate(slug, 'kiosk');
   if (planGate.found && planGate.paid) {
     return (

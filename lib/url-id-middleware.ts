@@ -30,6 +30,10 @@ function rewritePathSegment(
   const decoded = safeDecodeURIComponent(segment);
   if (!isEncodedUrlId(decoded)) return segment;
   if (isOrderFlowIdSegment(pathname, filteredIndex)) return segment;
+  // View-only menu keeps encrypted ids in the address bar, same as order links.
+  if (pathname === '/view-menu' || pathname.startsWith('/view-menu/')) {
+    return segment;
+  }
   try {
     return encodeURIComponent(decodeUrlId(decoded));
   } catch {

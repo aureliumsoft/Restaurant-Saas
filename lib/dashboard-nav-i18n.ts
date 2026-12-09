@@ -26,11 +26,14 @@ export function dashboardNavGroupLabelKey(
 /** URL segments → module i18n key suffix (includes analytics routes not in sidebar RBAC). */
 const PATH_SEGMENT_MODULE: Record<string, string> = {
   dashboard: 'dashboard',
+  'free-dashboard': 'dashboard',
+  apps: 'apps',
   pos: 'pos',
   kds: 'kds',
   'order-display': 'order-display',
   branched: 'branched',
   tables: 'tables',
+  menu: 'menu',
   categories: 'categories',
   'final-view': 'final-view',
   variations: 'variations',

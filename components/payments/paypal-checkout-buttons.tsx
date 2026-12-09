@@ -395,7 +395,9 @@ export function PayPalCheckoutButtons({
         const isRegistrationFee =
           latest.source === 'subscription' &&
           (latest.metadata?.kind === 'registration_fee' ||
-            String(latest.metadata?.plan ?? '').toUpperCase() === 'FREE');
+            ['FREE', 'ESSENTIAL'].includes(
+              String(latest.metadata?.plan ?? '').toUpperCase()
+            ));
 
         let body: PayPalCaptureResponse;
         if (isRegistrationFee) {

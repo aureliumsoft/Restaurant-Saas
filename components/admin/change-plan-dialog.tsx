@@ -26,7 +26,15 @@ import {
   getClientSubscriptionAdminTimezone,
 } from '@/lib/subscription-timezone-client';
 
-const PLANS = ['FREE', 'BASIC', 'GROWTH', 'SCALE', 'PRO', 'CUSTOM'] as const;
+const PLANS = [
+  'FREE',
+  'ESSENTIAL',
+  'BASIC',
+  'GROWTH',
+  'SCALE',
+  'PRO',
+  'CUSTOM',
+] as const;
 const ADMIN_TZ = getClientSubscriptionAdminTimezone();
 const MODULE_ROWS = getCustomSelectablePricingRows();
 
@@ -95,7 +103,7 @@ export function ChangePlanDialog({
   const [dateError, setDateError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const isPaidPlan = plan !== 'FREE';
+  const isPaidPlan = plan !== 'FREE' && plan !== 'ESSENTIAL';
   const standard = catalogAmount(catalog, plan, interval);
 
   useEffect(() => {
@@ -145,12 +153,14 @@ export function ChangePlanDialog({
     const amount = price.trim();
     const parsed = Number(amount);
     const badPrice = !amount || !Number.isInteger(parsed) || parsed < 0;
-    const badDate = !until;
+    const badDate = isPaidPlan && !until;
     setPriceError(badPrice ? t('admin.subscriptions.priceRequired') : '');
     setDateError(badDate ? t('admin.subscriptions.dateRequired') : '');
     if (badPrice || badDate) return;
 
-    const periodEnd = subscriptionDateInputToIso(`${until}T23:59`, ADMIN_TZ);
+    const periodEnd = isPaidPlan
+      ? subscriptionDateInputToIso(`${until}T23:59`, ADMIN_TZ)
+      : null;
     const today = new Date().toLocaleDateString('en-CA', { timeZone: ADMIN_TZ });
 
     setSaving(true);
@@ -163,6 +173,7 @@ export function ChangePlanDialog({
         agreedPrice: parsed,
         customSelectedModules: plan === 'CUSTOM' ? modules : [],
         billingInterval: isPaidPlan ? interval : null,
+        registrationFeePaid: plan === 'ESSENTIAL' ? true : plan === 'FREE' ? false : true,
       });
       if (parsed > 0) {
         await axios.post(`/api/admin/subscriptions/${restaurantId}/payments`, {
@@ -171,7 +182,11 @@ export function ChangePlanDialog({
           paidAt: subscriptionDateInputToIso(`${today}T12:00`, ADMIN_TZ),
           periodEnd,
           setStatusActive: true,
-          notes: `Plan activation (${interval})`,
+          markRegistrationFeePaid: plan === 'ESSENTIAL',
+          notes:
+            plan === 'ESSENTIAL'
+              ? 'registration_fee_manual'
+              : `Plan activation (${interval})`,
         });
       }
       toast.success(t('admin.subscriptions.planSaved'));
@@ -294,24 +309,26 @@ export function ChangePlanDialog({
             <p className="text-sm text-destructive">{priceError}</p>
           ) : null}
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="change-until">
-            {t('admin.subscriptions.paidUntil')}
-          </Label>
-          <Input
-            id="change-until"
-            type="date"
-            value={until}
-            aria-invalid={Boolean(dateError)}
-            onChange={(e) => {
-              setUntil(e.target.value);
-              setDateError('');
-            }}
-          />
-          {dateError ? (
-            <p className="text-sm text-destructive">{dateError}</p>
-          ) : null}
-        </div>
+        {isPaidPlan ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor="change-until">
+              {t('admin.subscriptions.paidUntil')}
+            </Label>
+            <Input
+              id="change-until"
+              type="date"
+              value={until}
+              aria-invalid={Boolean(dateError)}
+              onChange={(e) => {
+                setUntil(e.target.value);
+                setDateError('');
+              }}
+            />
+            {dateError ? (
+              <p className="text-sm text-destructive">{dateError}</p>
+            ) : null}
+          </div>
+        ) : null}
         {plan === 'CUSTOM' ? (
           <div className="grid gap-2">
             <Label>{t('admin.subscriptions.customModules')}</Label>
