@@ -605,30 +605,61 @@ async function loadViewMenuProductUncached(
     },
     select: {
       ...itemDetailSelect,
-      category: { select: { id: true, name: true } },
+      category: {
+        select: {
+          id: true,
+          name: true,
+          showInFront: true,
+          hiddenBranches: {
+            where: { branchId: branch.id },
+            select: { branchId: true },
+          },
+        },
+      },
       categoryLinks: {
         orderBy: { sortOrder: 'asc' },
-        take: 1,
-        select: { category: { select: { id: true, name: true } } },
+        select: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              showInFront: true,
+              hiddenBranches: {
+                where: { branchId: branch.id },
+                select: { branchId: true },
+              },
+            },
+          },
+        },
       },
     },
   });
   if (!item) return null;
 
+  // Browse only lists showInFront categories. Detail pages and recommendation
+  // deep-links must still open for any active product on this restaurant.
+  // Prefer a front, branch-visible category name when available.
+  const linkedCategories = [
+    ...item.categoryLinks.map((link) => link.category),
+    item.category,
+  ].filter(
+    (
+      category
+    ): category is {
+      id: string;
+      name: string;
+      showInFront: boolean;
+      hiddenBranches: Array<{ branchId: string }>;
+    } => Boolean(category)
+  );
+  const branchVisible = linkedCategories.filter(
+    (category) => category.hiddenBranches.length === 0
+  );
   const homeCategory =
-    item.categoryLinks[0]?.category ?? item.category ?? null;
-  if (homeCategory) {
-    const visible = await db.menuCategory.findFirst({
-      where: {
-        id: homeCategory.id,
-        restaurantId: restaurant.id,
-        ...CUSTOMER_MENU_CATEGORY_WHERE,
-        ...categoryVisibleForBranch(branch.id),
-      },
-      select: { id: true },
-    });
-    if (!visible) return null;
-  }
+    branchVisible.find((category) => category.showInFront) ??
+    branchVisible[0] ??
+    linkedCategories[0] ??
+    null;
 
   const [groups, preferences] = await Promise.all([
     db.menuItemAttributeGroup.findMany({

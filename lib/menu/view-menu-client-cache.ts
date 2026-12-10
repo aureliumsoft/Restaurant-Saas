@@ -25,9 +25,8 @@ function buildUrl(slug: string, branchUrlId: string, itemUrlId: string) {
   const params = new URLSearchParams({
     slug,
     branchId: branchUrlId,
-    itemId: itemUrlId,
   });
-  return `/api/public/view-menu?${params.toString()}`;
+  return `/api/public/view-menu/items/${encodeURIComponent(itemUrlId)}?${params.toString()}`;
 }
 
 export function peekViewMenuProduct(
