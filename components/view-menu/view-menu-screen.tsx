@@ -22,9 +22,14 @@ import {
 } from '@/lib/restaurant-regional';
 import { cn } from '@/lib/utils';
 import type { UiLanguage } from '@/lib/i18n/resources';
+import { prefetchViewMenuProduct } from '@/lib/menu/view-menu-client-cache';
 import type { ViewMenuItem } from '@/lib/menu/view-menu';
 
 const ALL_CATEGORY_ID = 'all';
+
+/** Horizontal product strip that still allows vertical page scroll (not touch-pan-x). */
+const VIEW_MENU_H_SCROLL =
+  'min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1 [touch-action:pan-x_pan-y] [-webkit-overflow-scrolling:touch] [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden';
 
 function displayPrice(item: ViewMenuItem) {
   const sale = item.salePrice;
@@ -37,16 +42,24 @@ function ViewMenuProductCard({
   href,
   money,
   lang,
+  onWarmDetail,
 }: {
   item: ViewMenuItem;
   href: string;
   money: (amount: number) => string;
   lang: UiLanguage;
+  onWarmDetail?: () => void;
 }) {
   const sale =
     item.salePrice != null && item.salePrice > 0 && item.salePrice < item.price;
   return (
-    <Link href={href} className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start">
+    <Link
+      href={href}
+      className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0"
+      onPointerEnter={onWarmDetail}
+      onFocus={onWarmDetail}
+      onTouchStart={onWarmDetail}
+    >
       <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#ececf0]">
         {item.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -54,6 +67,8 @@ function ViewMenuProductCard({
             src={item.imageUrl}
             alt=""
             className="aspect-[4/3] w-full object-cover"
+            loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="aspect-[4/3] w-full bg-[#f4f4f6]" />
@@ -76,12 +91,12 @@ function ViewMenuProductCard({
 
 function ViewMenuCardStripSkeleton({ count = 3 }: { count?: number }) {
   return (
-    <div className="min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
+    <div className={VIEW_MENU_H_SCROLL}>
       <div className="flex w-max gap-3">
         {Array.from({ length: count }).map((_, index) => (
           <div
             key={`view-menu-skel-${index}`}
-            className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start"
+            className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0"
           >
             <ProductCardSkeleton variant="online" className="rounded-2xl border-0 ring-1 ring-[#ececf0]" />
           </div>
@@ -118,11 +133,17 @@ export function ViewMenuScreen({
     setHydrated(true);
   }, []);
 
-  const categoriesUrl = useMemo(() => {
+  const menuQuery = useMemo(() => {
     if (!hydrated || !slug || !branchUrlId) return null;
-    const params = new URLSearchParams({ slug, branchId: branchUrlId });
-    return `/api/public/view-menu/categories?${params.toString()}`;
+    return new URLSearchParams({ slug, branchId: branchUrlId }).toString();
   }, [hydrated, slug, branchUrlId]);
+
+  const categoriesUrl = menuQuery
+    ? `/api/public/view-menu/categories?${menuQuery}`
+    : null;
+  const browseUrl = menuQuery
+    ? `/api/public/view-menu/browse?${menuQuery}`
+    : null;
 
   const categoryItemsUrl = useCallback(
     (categoryId: string, page: number, limit: number) => {
@@ -145,12 +166,20 @@ export function ViewMenuScreen({
     error: menuError,
   } = useProgressiveCustomerMenu<ViewMenuItem>({
     categoriesUrl,
+    browseUrl,
     categoryItemsUrl,
-    enabled: Boolean(categoriesUrl),
-    batchSize: 24,
-    categoryConcurrency: 1,
+    enabled: Boolean(categoriesUrl || browseUrl),
+    batchSize: 200,
+    categoryConcurrency: 4,
     retainKey: hydrated ? `view-menu:${slug}:${branchUrlId}` : null,
   });
+
+  const warmProductDetail = useCallback(
+    (itemUrlId: string) => {
+      prefetchViewMenuProduct(slug, branchUrlId, itemUrlId);
+    },
+    [slug, branchUrlId]
+  );
 
   useEffect(() => {
     if (!restaurantMeta || visitPingedRef.current) return;
@@ -526,7 +555,7 @@ export function ViewMenuScreen({
                 {showSkeleton ? (
                   <ViewMenuCardStripSkeleton count={3} />
                 ) : category.items.length === 0 ? null : (
-                  <div className="min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
+                  <div className={VIEW_MENU_H_SCROLL}>
                     <div className="flex w-max gap-3">
                       {category.items.map((item) => (
                         <ViewMenuProductCard
@@ -535,10 +564,11 @@ export function ViewMenuScreen({
                           href={`/view-menu/${encodeURIComponent(slug)}/${encodeURIComponent(branchUrlId)}/${encodeURIComponent(item.urlId)}`}
                           money={money}
                           lang={lang}
+                          onWarmDetail={() => warmProductDetail(item.urlId)}
                         />
                       ))}
                       {category.loading ? (
-                        <div className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start">
+                        <div className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0">
                           <ProductCardSkeleton
                             variant="online"
                             className="rounded-2xl border-0 ring-1 ring-[#ececf0]"

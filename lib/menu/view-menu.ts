@@ -8,6 +8,10 @@ import {
   customerMenuItemImageUrl,
   resolveCategoryImageUrl,
 } from '@/lib/menu/menu-item-image-utils';
+import {
+  MENU_ITEM_CATEGORY_LINK_DATE_ORDER,
+  MENU_ITEM_DATE_ORDER,
+} from '@/lib/menu/product-order';
 import { MENU_ITEM_VARIATION_SELLABLE_WHERE } from '@/lib/menu/variation-sellable';
 
 export type ViewMenuVariation = {
@@ -69,7 +73,7 @@ export type ViewMenuCatalog = {
   categories: ViewMenuCategory[];
 };
 
-/** Progressive meta payload (compatible with useProgressiveCustomerMenu). */
+/** Progressive meta / browse payload (compatible with useProgressiveCustomerMenu). */
 export type ViewMenuCategoriesMeta = {
   restaurantName: string;
   branchId: string;
@@ -77,8 +81,80 @@ export type ViewMenuCategoriesMeta = {
   branchName: string;
   currencyCode: string;
   countryCode: string;
-  menus: Array<{ id: string; name: string; imageUrl: string | null }>;
+  menus: Array<{
+    id: string;
+    name: string;
+    imageUrl: string | null;
+    items?: ViewMenuItem[];
+  }>;
 };
+
+const VIEW_MENU_CACHE_MS = 60_000;
+const VIEW_MENU_PRODUCT_CACHE_MS = 120_000;
+
+type CacheEntry<T> = { at: number; data: T };
+
+const metaCache = new Map<string, CacheEntry<ViewMenuCategoriesMeta>>();
+const metaInflight = new Map<string, Promise<ViewMenuCategoriesMeta | null>>();
+const browseCache = new Map<string, CacheEntry<ViewMenuCategoriesMeta>>();
+const browseInflight = new Map<string, Promise<ViewMenuCategoriesMeta | null>>();
+const categoryItemsCache = new Map<
+  string,
+  CacheEntry<{
+    categoryId: string;
+    items: ViewMenuItem[];
+    page: number;
+    limit: number;
+    total: number;
+    hasMore: boolean;
+  }>
+>();
+const categoryItemsInflight = new Map<
+  string,
+  Promise<{
+    categoryId: string;
+    items: ViewMenuItem[];
+    page: number;
+    limit: number;
+    total: number;
+    hasMore: boolean;
+  } | null>
+>();
+const productCache = new Map<
+  string,
+  CacheEntry<
+    ViewMenuProduct &
+      Pick<
+        ViewMenuCatalog,
+        'restaurantName' | 'branchName' | 'currencyCode' | 'countryCode'
+      >
+  >
+>();
+const productInflight = new Map<
+  string,
+  Promise<
+    | (ViewMenuProduct &
+        Pick<
+          ViewMenuCatalog,
+          'restaurantName' | 'branchName' | 'currencyCode' | 'countryCode'
+        >)
+    | null
+  >
+>();
+
+function cacheKey(parts: Array<string | number>) {
+  return parts.join('|');
+}
+
+function readCache<T>(map: Map<string, CacheEntry<T>>, key: string, ttl: number) {
+  const hit = map.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at >= ttl) {
+    map.delete(key);
+    return null;
+  }
+  return hit.data;
+}
 
 function itemImage(
   item: { id: string; imageUrl: string | null; updatedAt: Date },
@@ -99,7 +175,7 @@ function mapViewMenuItem(
     price: number;
     salePrice: number | null;
     updatedAt: Date;
-    variations: Array<{
+    variations?: Array<{
       id: string;
       name: string;
       title: string;
@@ -116,7 +192,7 @@ function mapViewMenuItem(
     imageUrl: itemImage(item, slug),
     price: item.price,
     salePrice: item.salePrice,
-    variations: item.variations.map((variation) => ({
+    variations: (item.variations ?? []).map((variation) => ({
       id: variation.id,
       name: variation.name,
       title: variation.title,
@@ -125,7 +201,8 @@ function mapViewMenuItem(
   };
 }
 
-const itemListSelect = {
+/** Catalog cards — skip variations for faster browse / category pages. */
+const itemBrowseSelect = {
   id: true,
   name: true,
   description: true,
@@ -134,10 +211,10 @@ const itemListSelect = {
   salePrice: true,
   categoryId: true,
   updatedAt: true,
-  categoryLinks: {
-    orderBy: { sortOrder: 'asc' as const },
-    select: { categoryId: true },
-  },
+} as const;
+
+const itemDetailSelect = {
+  ...itemBrowseSelect,
   variations: {
     where: MENU_ITEM_VARIATION_SELLABLE_WHERE,
     orderBy: { sortOrder: 'asc' as const },
@@ -194,8 +271,7 @@ async function resolveViewMenuContext(slug: string, branchId: string) {
   return { restaurant, branch, slug };
 }
 
-/** Categories shell only — items load per category. */
-export async function loadViewMenuCategoriesMeta(
+async function loadViewMenuCategoriesMetaUncached(
   slug: string,
   branchId: string
 ): Promise<ViewMenuCategoriesMeta | null> {
@@ -228,13 +304,144 @@ export async function loadViewMenuCategoriesMeta(
   };
 }
 
-/** Paginated products for one category. */
-export async function loadViewMenuCategoryItems(
+/** Categories shell only — items load per category. */
+export async function loadViewMenuCategoriesMeta(
+  slug: string,
+  branchId: string
+): Promise<ViewMenuCategoriesMeta | null> {
+  const key = cacheKey(['meta', slug, branchId]);
+  const hit = readCache(metaCache, key, VIEW_MENU_CACHE_MS);
+  if (hit) return hit;
+  const pending = metaInflight.get(key);
+  if (pending) return pending;
+  const request = loadViewMenuCategoriesMetaUncached(slug, branchId)
+    .then((data) => {
+      if (data) metaCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      metaInflight.delete(key);
+    });
+  metaInflight.set(key, request);
+  return request;
+}
+
+async function loadViewMenuBrowseUncached(
+  slug: string,
+  branchId: string
+): Promise<ViewMenuCategoriesMeta | null> {
+  const ctx = await resolveViewMenuContext(slug, branchId);
+  if (!ctx) return null;
+  const { restaurant, branch } = ctx;
+
+  const categories = await db.menuCategory.findMany({
+    where: {
+      restaurantId: restaurant.id,
+      ...CUSTOMER_MENU_CATEGORY_WHERE,
+      ...categoryVisibleForBranch(branch.id),
+    },
+    orderBy: { sortOrder: 'asc' },
+    select: { id: true, name: true, imageUrl: true, updatedAt: true },
+  });
+
+  const categoryIds = categories.map((category) => category.id);
+  const idsByCategory = new Map<string, string[]>();
+  const seenByCategory = new Map<string, Set<string>>();
+  const pushId = (categoryId: string, itemId: string) => {
+    const seen = seenByCategory.get(categoryId) ?? new Set<string>();
+    if (seen.has(itemId)) return;
+    seen.add(itemId);
+    seenByCategory.set(categoryId, seen);
+    const list = idsByCategory.get(categoryId) ?? [];
+    list.push(itemId);
+    idsByCategory.set(categoryId, list);
+  };
+
+  if (categoryIds.length > 0) {
+    const [links, legacyItems] = await Promise.all([
+      db.menuItemCategory.findMany({
+        where: {
+          categoryId: { in: categoryIds },
+          menuItem: { isActive: true },
+        },
+        orderBy: [...MENU_ITEM_CATEGORY_LINK_DATE_ORDER],
+        select: { categoryId: true, menuItemId: true },
+      }),
+      db.menuItem.findMany({
+        where: {
+          restaurantId: restaurant.id,
+          categoryId: { in: categoryIds },
+          isActive: true,
+        },
+        orderBy: [...MENU_ITEM_DATE_ORDER],
+        select: { id: true, categoryId: true },
+      }),
+    ]);
+    for (const link of links) pushId(link.categoryId, link.menuItemId);
+    for (const item of legacyItems) pushId(item.categoryId, item.id);
+  }
+
+  const pageIds = [...new Set([...idsByCategory.values()].flat())];
+  const rows =
+    pageIds.length === 0
+      ? []
+      : await db.menuItem.findMany({
+          where: { id: { in: pageIds }, isActive: true },
+          select: itemBrowseSelect,
+        });
+  const byId = new Map(
+    rows.map((row) => [row.id, mapViewMenuItem(row, slug)] as const)
+  );
+
+  return {
+    restaurantName: restaurant.name,
+    branchId: branch.id,
+    branchUrlId: encodeUrlId(branch.id),
+    branchName: branch.name,
+    currencyCode: restaurant.currencyCode,
+    countryCode: restaurant.countryCode,
+    menus: categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      imageUrl: resolveCategoryImageUrl(category, { slug }),
+      items: (idsByCategory.get(category.id) ?? [])
+        .map((id) => byId.get(id))
+        .filter((item): item is ViewMenuItem => Boolean(item)),
+    })),
+  };
+}
+
+/**
+ * Whole view-menu catalog in one round of queries (website/kiosk style).
+ * Progressive category fetches remain as fallback.
+ */
+export async function loadViewMenuBrowse(
+  slug: string,
+  branchId: string
+): Promise<ViewMenuCategoriesMeta | null> {
+  const key = cacheKey(['browse', slug, branchId]);
+  const hit = readCache(browseCache, key, VIEW_MENU_CACHE_MS);
+  if (hit) return hit;
+  const pending = browseInflight.get(key);
+  if (pending) return pending;
+  const request = loadViewMenuBrowseUncached(slug, branchId)
+    .then((data) => {
+      if (data) browseCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      browseInflight.delete(key);
+    });
+  browseInflight.set(key, request);
+  return request;
+}
+
+async function loadViewMenuCategoryItemsUncached(
   slug: string,
   branchId: string,
   categoryId: string,
   page = 1,
-  limit = 24
+  limit = 200
 ): Promise<{
   categoryId: string;
   items: ViewMenuItem[];
@@ -259,86 +466,97 @@ export async function loadViewMenuCategoryItems(
   if (!category) return null;
 
   const safePage = Math.max(1, page);
-  const safeLimit = Math.min(Math.max(1, limit), 48);
+  const safeLimit = Math.min(Math.max(1, limit), 200);
   const skip = (safePage - 1) * safeLimit;
 
   const where = {
     restaurantId: restaurant.id,
     isActive: true,
-    OR: [
-      { categoryId },
-      { categoryLinks: { some: { categoryId } } },
-    ],
+    OR: [{ categoryId }, { categoryLinks: { some: { categoryId } } }],
   };
 
-  const [total, rows] = await Promise.all([
-    db.menuItem.count({ where }),
-    db.menuItem.findMany({
-      where,
-      orderBy: [{ name: 'asc' }],
-      skip,
-      take: safeLimit,
-      select: itemListSelect,
-    }),
-  ]);
+  // Fetch limit+1 instead of a separate COUNT for faster pages.
+  const rows = await db.menuItem.findMany({
+    where,
+    orderBy: [{ name: 'asc' }],
+    skip,
+    take: safeLimit + 1,
+    select: itemBrowseSelect,
+  });
+  const hasMore = rows.length > safeLimit;
+  const pageRows = hasMore ? rows.slice(0, safeLimit) : rows;
+  const items = pageRows.map((row) => mapViewMenuItem(row, slug));
 
-  const items = rows.map((row) => mapViewMenuItem(row, slug));
   return {
     categoryId,
     items,
     page: safePage,
     limit: safeLimit,
-    total,
-    hasMore: skip + rows.length < total,
+    total: skip + items.length + (hasMore ? 1 : 0),
+    hasMore,
   };
 }
 
-/** Full catalog (legacy / fallback). */
+/** Paginated products for one category. */
+export async function loadViewMenuCategoryItems(
+  slug: string,
+  branchId: string,
+  categoryId: string,
+  page = 1,
+  limit = 200
+): Promise<{
+  categoryId: string;
+  items: ViewMenuItem[];
+  page: number;
+  limit: number;
+  total: number;
+  hasMore: boolean;
+} | null> {
+  const key = cacheKey(['cat', slug, branchId, categoryId, page, limit]);
+  const hit = readCache(categoryItemsCache, key, VIEW_MENU_CACHE_MS);
+  if (hit) return hit;
+  const pending = categoryItemsInflight.get(key);
+  if (pending) return pending;
+  const request = loadViewMenuCategoryItemsUncached(
+    slug,
+    branchId,
+    categoryId,
+    page,
+    limit
+  )
+    .then((data) => {
+      if (data) categoryItemsCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      categoryItemsInflight.delete(key);
+    });
+  categoryItemsInflight.set(key, request);
+  return request;
+}
+
+/** Full catalog (legacy / fallback) — prefers the one-shot browse path. */
 export async function loadViewMenuCatalog(
   slug: string,
   branchId: string
 ): Promise<ViewMenuCatalog | null> {
-  const meta = await loadViewMenuCategoriesMeta(slug, branchId);
-  if (!meta) return null;
-  if (meta.menus.length === 0) {
-    return {
-      restaurantName: meta.restaurantName,
-      branchId: meta.branchId,
-      branchUrlId: meta.branchUrlId,
-      branchName: meta.branchName,
-      currencyCode: meta.currencyCode,
-      countryCode: meta.countryCode,
-      categories: [],
-    };
-  }
-
-  const categories: ViewMenuCategory[] = [];
-  for (const menu of meta.menus) {
-    const page = await loadViewMenuCategoryItems(
-      slug,
-      branchId,
-      menu.id,
-      1,
-      200
-    );
-    const items = page?.items ?? [];
-    if (items.length === 0) continue;
-    categories.push({
-      id: menu.id,
-      name: menu.name,
-      imageUrl: menu.imageUrl,
-      items,
-    });
-  }
-
+  const browse = await loadViewMenuBrowse(slug, branchId);
+  if (!browse) return null;
   return {
-    restaurantName: meta.restaurantName,
-    branchId: meta.branchId,
-    branchUrlId: meta.branchUrlId,
-    branchName: meta.branchName,
-    currencyCode: meta.currencyCode,
-    countryCode: meta.countryCode,
-    categories,
+    restaurantName: browse.restaurantName,
+    branchId: browse.branchId,
+    branchUrlId: browse.branchUrlId,
+    branchName: browse.branchName,
+    currencyCode: browse.currencyCode,
+    countryCode: browse.countryCode,
+    categories: browse.menus
+      .map((menu) => ({
+        id: menu.id,
+        name: menu.name,
+        imageUrl: menu.imageUrl,
+        items: menu.items ?? [],
+      }))
+      .filter((category) => category.items.length > 0),
   };
 }
 
@@ -363,7 +581,7 @@ function mapRecommendedItem(
   };
 }
 
-export async function loadViewMenuProduct(
+async function loadViewMenuProductUncached(
   slug: string,
   branchId: string,
   itemId: string
@@ -386,7 +604,7 @@ export async function loadViewMenuProduct(
       isActive: true,
     },
     select: {
-      ...itemListSelect,
+      ...itemDetailSelect,
       category: { select: { id: true, name: true } },
       categoryLinks: {
         orderBy: { sortOrder: 'asc' },
@@ -397,7 +615,6 @@ export async function loadViewMenuProduct(
   });
   if (!item) return null;
 
-  // Ensure item is visible for this branch (via its category).
   const homeCategory =
     item.categoryLinks[0]?.category ?? item.category ?? null;
   if (homeCategory) {
@@ -496,7 +713,6 @@ export async function loadViewMenuProduct(
           mapRecommendedItem(group.linkedProduct, slug)
         );
       }
-      // Don't recommend the product itself.
       byId.delete(itemId);
 
       const productName =
@@ -511,10 +727,7 @@ export async function loadViewMenuProduct(
     })
     .filter((group) => group.name.trim().length > 0);
 
-  const categoryName =
-    homeCategory?.name ??
-    item.category?.name ??
-    '';
+  const categoryName = homeCategory?.name ?? item.category?.name ?? '';
 
   return {
     restaurantName: restaurant.name,
@@ -529,4 +742,33 @@ export async function loadViewMenuProduct(
       options: group.options.map((option) => option.name),
     })),
   };
+}
+
+export async function loadViewMenuProduct(
+  slug: string,
+  branchId: string,
+  itemId: string
+): Promise<
+  | (ViewMenuProduct &
+      Pick<
+        ViewMenuCatalog,
+        'restaurantName' | 'branchName' | 'currencyCode' | 'countryCode'
+      >)
+  | null
+> {
+  const key = cacheKey(['product', slug, branchId, itemId]);
+  const hit = readCache(productCache, key, VIEW_MENU_PRODUCT_CACHE_MS);
+  if (hit) return hit;
+  const pending = productInflight.get(key);
+  if (pending) return pending;
+  const request = loadViewMenuProductUncached(slug, branchId, itemId)
+    .then((data) => {
+      if (data) productCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      productInflight.delete(key);
+    });
+  productInflight.set(key, request);
+  return request;
 }

@@ -15,10 +15,17 @@ import {
   normalizeRestaurantCurrencyCode,
 } from '@/lib/restaurant-regional';
 import type { UiLanguage } from '@/lib/i18n/resources';
-import type {
-  ViewMenuProduct,
-  ViewMenuRecommendedItem,
-} from '@/lib/menu/view-menu';
+import {
+  fetchViewMenuProduct,
+  peekViewMenuProduct,
+  prefetchViewMenuProduct,
+  type ViewMenuProductPayload,
+} from '@/lib/menu/view-menu-client-cache';
+import type { ViewMenuRecommendedItem } from '@/lib/menu/view-menu';
+
+/** Horizontal recommendation strip that still allows vertical page scroll. */
+const VIEW_MENU_H_SCROLL =
+  'mt-3 min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1 [touch-action:pan-x_pan-y] [-webkit-overflow-scrolling:touch] [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden';
 
 function displayPrice(item: Pick<ViewMenuRecommendedItem, 'price' | 'salePrice'>) {
   const sale = item.salePrice;
@@ -31,18 +38,23 @@ function RecommendedItemCard({
   href,
   money,
   lang,
+  onWarmDetail,
 }: {
   item: ViewMenuRecommendedItem;
   href: string;
   money: (amount: number) => string;
   lang: UiLanguage;
+  onWarmDetail?: () => void;
 }) {
   const sale =
     item.salePrice != null && item.salePrice > 0 && item.salePrice < item.price;
   return (
     <Link
       href={href}
-      className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start"
+      className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0"
+      onPointerEnter={onWarmDetail}
+      onFocus={onWarmDetail}
+      onTouchStart={onWarmDetail}
     >
       <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#ececf0]">
         {item.imageUrl ? (
@@ -51,6 +63,8 @@ function RecommendedItemCard({
             src={item.imageUrl}
             alt=""
             className="aspect-[4/3] w-full object-cover"
+            loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="aspect-[4/3] w-full bg-[#f4f4f6]" />
@@ -130,15 +144,9 @@ export function ViewMenuProductScreen({
 }) {
   const { t } = useTranslation();
   const lang = useUiLanguage();
-  const [product, setProduct] = useState<
-    | (ViewMenuProduct & {
-        restaurantName: string;
-        branchName: string;
-        currencyCode: string;
-        countryCode: string;
-      })
-    | null
-  >(null);
+  const [product, setProduct] = useState<ViewMenuProductPayload | null>(() =>
+    peekViewMenuProduct(slug, branchUrlId, itemUrlId)
+  );
   const [error, setError] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
@@ -148,30 +156,36 @@ export function ViewMenuProductScreen({
 
   useEffect(() => {
     let cancelled = false;
-    const params = new URLSearchParams({
-      slug,
-      branchId: branchUrlId,
-      itemId: itemUrlId,
-    });
-    void fetch(`/api/public/view-menu?${params.toString()}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('product');
-        const body = (await res.json()) as { data?: typeof product };
-        if (!cancelled) setProduct(body.data ?? null);
+    const cached = peekViewMenuProduct(slug, branchUrlId, itemUrlId);
+    if (cached) {
+      setProduct(cached);
+      setError(false);
+    }
+
+    void fetchViewMenuProduct(slug, branchUrlId, itemUrlId)
+      .then((data) => {
+        if (cancelled) return;
+        if (!data) {
+          if (!cached) setError(true);
+          return;
+        }
+        setProduct(data);
+        setError(false);
       })
       .catch(() => {
-        if (!cancelled) setError(true);
+        if (!cancelled && !cached) setError(true);
       });
+
     return () => {
       cancelled = true;
     };
   }, [slug, branchUrlId, itemUrlId]);
 
-  if (!hydrated) {
+  if (!hydrated && !product) {
     return <ViewMenuProductSkeleton />;
   }
 
-  if (error) {
+  if (error && !product) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md items-center justify-center px-5 text-center text-sm text-[#475569]">
         {t('public.viewMenu.productMissing')}
@@ -279,7 +293,7 @@ export function ViewMenuProductScreen({
                 </span>
               ) : null}
             </h2>
-            <div className="mt-3 min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
+            <div className={VIEW_MENU_H_SCROLL}>
               <div className="flex w-max gap-3">
                 {group.items.map((item) => (
                   <RecommendedItemCard
@@ -288,6 +302,9 @@ export function ViewMenuProductScreen({
                     href={`/view-menu/${encodeURIComponent(slug)}/${encodeURIComponent(branchUrlId)}/${encodeURIComponent(item.urlId)}`}
                     money={money}
                     lang={lang}
+                    onWarmDetail={() =>
+                      prefetchViewMenuProduct(slug, branchUrlId, item.urlId)
+                    }
                   />
                 ))}
               </div>
@@ -307,10 +324,6 @@ export function ViewMenuProductScreen({
             </ul>
           </section>
         ))}
-
-        {/* <p className="rounded-2xl bg-primary/5 px-3 py-2 text-xs text-primary">
-          {t('public.viewMenu.noOrder')}
-        </p> */}
       </div>
     </main>
   );
