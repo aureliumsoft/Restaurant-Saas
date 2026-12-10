@@ -7,6 +7,12 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  CategoryPillSkeleton,
+  ProductCardSkeleton,
+} from '@/components/menu/product-card-skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useProgressiveCustomerMenu } from '@/hooks/use-progressive-customer-menu';
 import { resolveBilingualText } from '@/lib/menu/bilingual-text';
 import { formatCurrency } from '@/lib/format-money';
 import { useUiLanguage } from '@/hooks/use-ui-language';
@@ -15,15 +21,74 @@ import {
   normalizeRestaurantCurrencyCode,
 } from '@/lib/restaurant-regional';
 import { cn } from '@/lib/utils';
-import type { ViewMenuCatalog, ViewMenuItem } from '@/lib/menu/view-menu';
+import type { UiLanguage } from '@/lib/i18n/resources';
+import type { ViewMenuItem } from '@/lib/menu/view-menu';
 
 const ALL_CATEGORY_ID = 'all';
-const EMPTY_CATEGORIES: ViewMenuCatalog['categories'] = [];
 
 function displayPrice(item: ViewMenuItem) {
   const sale = item.salePrice;
   if (sale != null && sale > 0 && sale < item.price) return sale;
   return item.price;
+}
+
+function ViewMenuProductCard({
+  item,
+  href,
+  money,
+  lang,
+}: {
+  item: ViewMenuItem;
+  href: string;
+  money: (amount: number) => string;
+  lang: UiLanguage;
+}) {
+  const sale =
+    item.salePrice != null && item.salePrice > 0 && item.salePrice < item.price;
+  return (
+    <Link href={href} className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start">
+      <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#ececf0]">
+        {item.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={item.imageUrl}
+            alt=""
+            className="aspect-[4/3] w-full object-cover"
+          />
+        ) : (
+          <div className="aspect-[4/3] w-full bg-[#f4f4f6]" />
+        )}
+        <div className="space-y-1 p-2.5">
+          <p className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug">
+            {resolveBilingualText(item.name, lang)}
+          </p>
+          <p className="text-sm font-bold text-primary">{money(displayPrice(item))}</p>
+          {sale ? (
+            <p className="text-[11px] text-[#94a3b8] line-through">
+              {money(item.price)}
+            </p>
+          ) : null}
+        </div>
+      </article>
+    </Link>
+  );
+}
+
+function ViewMenuCardStripSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <div className="min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
+      <div className="flex w-max gap-3">
+        {Array.from({ length: count }).map((_, index) => (
+          <div
+            key={`view-menu-skel-${index}`}
+            className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start"
+          >
+            <ProductCardSkeleton variant="online" className="rounded-2xl border-0 ring-1 ring-[#ececf0]" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ViewMenuScreen({
@@ -35,8 +100,6 @@ export function ViewMenuScreen({
 }) {
   const { t } = useTranslation();
   const lang = useUiLanguage();
-  const [catalog, setCatalog] = useState<ViewMenuCatalog | null>(null);
-  const [error, setError] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORY_ID);
   const [scrollActiveCategoryId, setScrollActiveCategoryId] = useState(ALL_CATEGORY_ID);
@@ -45,6 +108,7 @@ export function ViewMenuScreen({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const categoryStripRef = useRef<HTMLDivElement>(null);
   const ignoreSpyUntilRef = useRef(0);
+  const visitPingedRef = useRef(false);
   const [categoryStripScroll, setCategoryStripScroll] = useState({
     back: false,
     forward: false,
@@ -54,68 +118,100 @@ export function ViewMenuScreen({
     setHydrated(true);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+  const categoriesUrl = useMemo(() => {
+    if (!hydrated || !slug || !branchUrlId) return null;
     const params = new URLSearchParams({ slug, branchId: branchUrlId });
-    void fetch(`/api/public/view-menu?${params.toString()}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('menu');
-        const body = (await res.json()) as { data?: ViewMenuCatalog };
-        if (!cancelled) {
-          setCatalog(body.data ?? null);
-          if (body.data) {
-            const { pingMenuQrVisit } = await import(
-              '@/lib/menu-qr-visitor-client'
-            );
-            pingMenuQrVisit({ slug, branchUrlId });
-          }
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
+    return `/api/public/view-menu/categories?${params.toString()}`;
+  }, [hydrated, slug, branchUrlId]);
+
+  const categoryItemsUrl = useCallback(
+    (categoryId: string, page: number, limit: number) => {
+      if (!slug || !branchUrlId) return null;
+      const params = new URLSearchParams({
+        slug,
+        branchId: branchUrlId,
+        page: String(page),
+        limit: String(limit),
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [slug, branchUrlId]);
+      return `/api/public/view-menu/categories/${encodeURIComponent(categoryId)}?${params.toString()}`;
+    },
+    [slug, branchUrlId]
+  );
+
+  const {
+    restaurantMeta,
+    categories: progressiveCategories,
+    categoriesLoading,
+    error: menuError,
+  } = useProgressiveCustomerMenu<ViewMenuItem>({
+    categoriesUrl,
+    categoryItemsUrl,
+    enabled: Boolean(categoriesUrl),
+    batchSize: 24,
+    categoryConcurrency: 1,
+    retainKey: hydrated ? `view-menu:${slug}:${branchUrlId}` : null,
+  });
+
+  useEffect(() => {
+    if (!restaurantMeta || visitPingedRef.current) return;
+    visitPingedRef.current = true;
+    void import('@/lib/menu-qr-visitor-client').then(({ pingMenuQrVisit }) => {
+      pingMenuQrVisit({ slug, branchUrlId });
+    });
+  }, [restaurantMeta, slug, branchUrlId]);
 
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
   }, [searchOpen]);
 
+  const currencyCode =
+    typeof restaurantMeta?.currencyCode === 'string'
+      ? restaurantMeta.currencyCode
+      : undefined;
+  const countryCode =
+    typeof restaurantMeta?.countryCode === 'string'
+      ? restaurantMeta.countryCode
+      : undefined;
+  const restaurantName =
+    typeof restaurantMeta?.restaurantName === 'string'
+      ? restaurantMeta.restaurantName
+      : '';
+  const branchName =
+    typeof restaurantMeta?.branchName === 'string'
+      ? restaurantMeta.branchName
+      : '';
+
   const money = useCallback(
     (amount: number) =>
       formatCurrency(amount, {
-        currencyCode: normalizeRestaurantCurrencyCode(catalog?.currencyCode),
-        countryCode: normalizeRestaurantCountryCode(catalog?.countryCode),
+        currencyCode: normalizeRestaurantCurrencyCode(currencyCode),
+        countryCode: normalizeRestaurantCountryCode(countryCode),
       }),
-    [catalog?.countryCode, catalog?.currencyCode]
+    [countryCode, currencyCode]
   );
-
-  const categories = catalog?.categories ?? EMPTY_CATEGORIES;
 
   const categoryStripItems = useMemo(
     () => [
       { id: ALL_CATEGORY_ID, name: t('allCategories'), imageUrl: null as string | null },
-      ...categories.map((category) => ({
+      ...progressiveCategories.map((category) => ({
         id: category.id,
         name: resolveBilingualText(category.name, lang),
-        imageUrl: category.imageUrl,
+        imageUrl: category.imageUrl ?? null,
       })),
     ],
-    [categories, lang, t]
+    [progressiveCategories, lang, t]
   );
 
   const displayedCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
     const source =
       selectedCategory === ALL_CATEGORY_ID
-        ? categories
-        : categories.filter((category) => category.id === selectedCategory);
+        ? progressiveCategories
+        : progressiveCategories.filter((category) => category.id === selectedCategory);
+
     return source
-      .map((category) => ({
-        ...category,
-        items: query
+      .map((category) => {
+        const items = query
           ? category.items.filter((item) => {
               const name = resolveBilingualText(item.name, lang).toLowerCase();
               const description = item.description
@@ -123,15 +219,28 @@ export function ViewMenuScreen({
                 : '';
               return name.includes(query) || description.includes(query);
             })
-          : category.items,
-      }))
-      .filter((category) => category.items.length > 0);
-  }, [categories, lang, search, selectedCategory]);
+          : category.items;
+        return { ...category, items };
+      })
+      .filter((category) => {
+        if (category.loading || (!category.loaded && category.items.length === 0)) {
+          return !query;
+        }
+        return category.items.length > 0;
+      });
+  }, [progressiveCategories, lang, search, selectedCategory]);
 
   const isAllCategoryMode = selectedCategory === ALL_CATEGORY_ID && !search.trim();
   const activeCategoryPillId = isAllCategoryMode
     ? scrollActiveCategoryId
     : selectedCategory;
+  const menuShellLoading = categoriesLoading && progressiveCategories.length === 0;
+  const hasAnyItems = progressiveCategories.some((category) => category.items.length > 0);
+  const stillBootstrapping =
+    !menuShellLoading &&
+    progressiveCategories.length > 0 &&
+    !hasAnyItems &&
+    progressiveCategories.some((category) => category.loading || !category.loaded);
 
   const syncCategoryStripScroll = useCallback(() => {
     const el = categoryStripRef.current;
@@ -224,24 +333,16 @@ export function ViewMenuScreen({
   if (!hydrated) {
     return (
       <main
-        className="mx-auto flex min-h-screen max-w-md items-center justify-center text-sm text-[#475569]"
+        className="mx-auto flex min-h-screen max-w-md items-center justify-center"
         aria-busy="true"
       />
     );
   }
 
-  if (error) {
+  if (menuError) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md items-center justify-center px-5 text-center text-sm text-[#475569]">
         {t('public.viewMenu.loadFailed')}
-      </main>
-    );
-  }
-
-  if (!catalog) {
-    return (
-      <main className="mx-auto flex min-h-screen max-w-md items-center justify-center text-sm text-[#475569]">
-        {t('public.viewMenu.loading')}
       </main>
     );
   }
@@ -253,18 +354,27 @@ export function ViewMenuScreen({
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
             {t('public.viewMenu.viewOnly')}
           </p>
-          <h1 className="truncate text-xl font-bold text-primary">
-            {resolveBilingualText(catalog.restaurantName, lang)}
-          </h1>
-          <p className="truncate text-xs text-[#8e8e9a]">
-            {resolveBilingualText(catalog.branchName, lang)}
-          </p>
+          {menuShellLoading ? (
+            <div className="mt-1 space-y-2">
+              <Skeleton className="h-6 w-48 rounded" />
+              <Skeleton className="h-3 w-28 rounded" />
+            </div>
+          ) : (
+            <>
+              <h1 className="truncate text-xl font-bold text-primary">
+                {resolveBilingualText(restaurantName, lang)}
+              </h1>
+              <p className="truncate text-xs text-[#8e8e9a]">
+                {resolveBilingualText(branchName, lang)}
+              </p>
+            </>
+          )}
         </div>
         <div className="mx-auto flex h-14 w-full max-w-md items-center gap-2 px-3">
           <button
             type="button"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#d8dce6] bg-white text-primary transition hover:bg-[#fafafa] disabled:opacity-35"
-            disabled={!categoryStripScroll.back}
+            disabled={!categoryStripScroll.back || menuShellLoading}
             aria-label={t('scrollCategoriesBack')}
             onClick={() => scrollCategoryStrip('back')}
           >
@@ -276,57 +386,70 @@ export function ViewMenuScreen({
             className="min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <div className="flex w-max items-center gap-2 py-1">
-              {categoryStripItems.map((category) => {
-                const isActive = activeCategoryPillId === category.id;
-                return (
-                  <button
-                    key={category.id}
-                    type="button"
-                    data-category-pill={category.id}
-                    onClick={() => onCategoryClick(category.id)}
-                    className={cn(
-                      'inline-flex h-10 max-w-[11.5rem] shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3.5 text-left text-sm font-semibold transition',
-                      isActive
-                        ? 'bg-primary text-primary-foreground shadow-sm'
-                        : 'bg-[#f4f4f6] text-primary hover:bg-[#ebe8f2]/80'
-                    )}
-                  >
-                    {category.imageUrl ? (
-                      <span
-                        className={cn(
-                          'relative h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1',
-                          isActive
-                            ? 'bg-white/15 ring-primary-foreground/25'
-                            : 'bg-white ring-white'
-                        )}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={category.imageUrl} alt="" className="h-full w-full object-cover" />
-                      </span>
-                    ) : (
-                      <span
-                        className={cn(
-                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ring-1',
-                          isActive
-                            ? 'bg-white/20 text-primary-foreground ring-primary-foreground/25'
-                            : 'bg-white text-primary/50 ring-white'
-                        )}
-                      >
-                        {category.id === ALL_CATEGORY_ID
-                          ? '★'
-                          : category.name.charAt(0).toUpperCase()}
-                      </span>
-                    )}
-                    <span className="min-w-0 truncate leading-none">{category.name}</span>
-                  </button>
-                );
-              })}
+              {menuShellLoading ? (
+                <>
+                  <CategoryPillSkeleton />
+                  <CategoryPillSkeleton />
+                  <CategoryPillSkeleton />
+                  <CategoryPillSkeleton />
+                </>
+              ) : (
+                categoryStripItems.map((category) => {
+                  const isActive = activeCategoryPillId === category.id;
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      data-category-pill={category.id}
+                      onClick={() => onCategoryClick(category.id)}
+                      className={cn(
+                        'inline-flex h-10 max-w-[11.5rem] shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3.5 text-left text-sm font-semibold transition',
+                        isActive
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'bg-[#f4f4f6] text-primary hover:bg-[#ebe8f2]/80'
+                      )}
+                    >
+                      {category.imageUrl ? (
+                        <span
+                          className={cn(
+                            'relative h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1',
+                            isActive
+                              ? 'bg-white/15 ring-primary-foreground/25'
+                              : 'bg-white ring-white'
+                          )}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={category.imageUrl}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        </span>
+                      ) : (
+                        <span
+                          className={cn(
+                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ring-1',
+                            isActive
+                              ? 'bg-white/20 text-primary-foreground ring-primary-foreground/25'
+                              : 'bg-white text-primary/50 ring-white'
+                          )}
+                        >
+                          {category.id === ALL_CATEGORY_ID
+                            ? '★'
+                            : category.name.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="min-w-0 truncate leading-none">{category.name}</span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
           <button
             type="button"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#d8dce6] bg-white text-primary transition hover:bg-[#fafafa] disabled:opacity-35"
-            disabled={!categoryStripScroll.forward}
+            disabled={!categoryStripScroll.forward || menuShellLoading}
             aria-label={t('scrollCategoriesForward')}
             onClick={() => scrollCategoryStrip('forward')}
           >
@@ -342,6 +465,7 @@ export function ViewMenuScreen({
             )}
             aria-label={t('searchProducts')}
             aria-pressed={searchOpen}
+            disabled={menuShellLoading}
             onClick={() => setSearchOpen((open) => !open)}
           >
             <Search className="h-4 w-4" strokeWidth={2.25} />
@@ -372,63 +496,69 @@ export function ViewMenuScreen({
         ) : null}
       </div>
 
-      <div className="mx-auto w-full max-w-md px-4 py-5">
-        {categories.length === 0 ? (
+      <div className="mx-auto w-full max-w-md px-4 py-5" aria-busy={menuShellLoading || stillBootstrapping}>
+        {menuShellLoading || stillBootstrapping ? (
+          <div className="space-y-8">
+            {Array.from({ length: 2 }).map((_, index) => (
+              <section key={`boot-skel-${index}`} className="space-y-3">
+                <Skeleton className="h-6 w-36 rounded" />
+                <ViewMenuCardStripSkeleton count={3} />
+              </section>
+            ))}
+          </div>
+        ) : progressiveCategories.length === 0 ? (
           <p className="text-sm text-[#8e8e9a]">{t('public.viewMenu.empty')}</p>
         ) : displayedCategories.length === 0 ? (
           <p className="text-sm text-[#8e8e9a]">{t('noProductsFoundInCategory')}</p>
         ) : (
-          displayedCategories.map((category) => (
-            <section
-              key={category.id}
-              data-category-section={category.id}
-              className="mb-8 scroll-mt-36"
-            >
-              <h2 className="mb-3 text-lg font-bold text-primary">
-                {resolveBilingualText(category.name, lang)}
-              </h2>
-              <div className="min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
-                <div className="flex w-max gap-3">
-                {category.items.map((item) => {
-                  const sale =
-                    item.salePrice != null && item.salePrice > 0 && item.salePrice < item.price;
-                  return (
-                    <Link
-                      key={item.id}
-                      href={`/view-menu/${encodeURIComponent(slug)}/${encodeURIComponent(branchUrlId)}/${encodeURIComponent(item.urlId)}`}
-                      className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start"
-                    >
-                      <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#ececf0]">
-                        {item.imageUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.imageUrl}
-                            alt=""
-                            className="aspect-[4/3] w-full object-cover"
+          displayedCategories.map((category) => {
+            const showSkeleton =
+              category.loading || (!category.loaded && category.items.length === 0);
+            return (
+              <section
+                key={category.id}
+                data-category-section={category.id}
+                className="mb-8 scroll-mt-36"
+              >
+                <h2 className="mb-3 text-lg font-bold text-primary">
+                  {resolveBilingualText(category.name, lang)}
+                </h2>
+                {showSkeleton ? (
+                  <ViewMenuCardStripSkeleton count={3} />
+                ) : category.items.length === 0 ? null : (
+                  <div className="min-w-0 touch-pan-x snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [container-type:inline-size] [&::-webkit-scrollbar]:hidden">
+                    <div className="flex w-max gap-3">
+                      {category.items.map((item) => (
+                        <ViewMenuProductCard
+                          key={item.id}
+                          item={item}
+                          href={`/view-menu/${encodeURIComponent(slug)}/${encodeURIComponent(branchUrlId)}/${encodeURIComponent(item.urlId)}`}
+                          money={money}
+                          lang={lang}
+                        />
+                      ))}
+                      {category.loading ? (
+                        <div className="w-[calc((100cqw-1.5rem)/2.5)] shrink-0 snap-start">
+                          <ProductCardSkeleton
+                            variant="online"
+                            className="rounded-2xl border-0 ring-1 ring-[#ececf0]"
                           />
-                        ) : (
-                          <div className="aspect-[4/3] w-full bg-[#f4f4f6]" />
-                        )}
-                        <div className="space-y-1 p-2.5">
-                          <p className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug">
-                            {resolveBilingualText(item.name, lang)}
-                          </p>
-                          <p className="text-sm font-bold text-primary">{money(displayPrice(item))}</p>
-                          {sale ? (
-                            <p className="text-[11px] text-[#94a3b8] line-through">
-                              {money(item.price)}
-                            </p>
-                          ) : null}
                         </div>
-                      </article>
-                    </Link>
-                  );
-                })}
-                </div>
-              </div>
-            </section>
-          ))
+                      ) : null}
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })
         )}
+        {!menuShellLoading &&
+        !stillBootstrapping &&
+        progressiveCategories.some((category) => category.loading) ? (
+          <div className="sr-only" aria-live="polite">
+            {t('public.viewMenu.loading')}
+          </div>
+        ) : null}
       </div>
     </main>
   );

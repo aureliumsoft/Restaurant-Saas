@@ -8,6 +8,7 @@ import {
   customerMenuItemImageUrl,
   resolveCategoryImageUrl,
 } from '@/lib/menu/menu-item-image-utils';
+import { MENU_ITEM_VARIATION_SELLABLE_WHERE } from '@/lib/menu/variation-sellable';
 
 export type ViewMenuVariation = {
   id: string;
@@ -35,10 +36,20 @@ export type ViewMenuCategory = {
   items: ViewMenuItem[];
 };
 
+export type ViewMenuRecommendedItem = {
+  id: string;
+  urlId: string;
+  name: string;
+  imageUrl: string | null;
+  price: number;
+  salePrice: number | null;
+};
+
 export type ViewMenuOptionGroup = {
   name: string;
   required: boolean;
-  options: string[];
+  /** Linked recommendation products (category / single product). */
+  items: ViewMenuRecommendedItem[];
 };
 
 export type ViewMenuProduct = ViewMenuItem & {
@@ -58,6 +69,17 @@ export type ViewMenuCatalog = {
   categories: ViewMenuCategory[];
 };
 
+/** Progressive meta payload (compatible with useProgressiveCustomerMenu). */
+export type ViewMenuCategoriesMeta = {
+  restaurantName: string;
+  branchId: string;
+  branchUrlId: string;
+  branchName: string;
+  currencyCode: string;
+  countryCode: string;
+  menus: Array<{ id: string; name: string; imageUrl: string | null }>;
+};
+
 function itemImage(
   item: { id: string; imageUrl: string | null; updatedAt: Date },
   slug: string
@@ -67,6 +89,61 @@ function itemImage(
   if (!raw) return null;
   return customerMenuItemImageUrl(item.id, { slug, updatedAt: item.updatedAt });
 }
+
+function mapViewMenuItem(
+  item: {
+    id: string;
+    name: string;
+    description: string | null;
+    imageUrl: string | null;
+    price: number;
+    salePrice: number | null;
+    updatedAt: Date;
+    variations: Array<{
+      id: string;
+      name: string;
+      title: string;
+      priceDelta: number;
+    }>;
+  },
+  slug: string
+): ViewMenuItem {
+  return {
+    id: item.id,
+    urlId: encodeUrlId(item.id),
+    name: item.name,
+    description: item.description,
+    imageUrl: itemImage(item, slug),
+    price: item.price,
+    salePrice: item.salePrice,
+    variations: item.variations.map((variation) => ({
+      id: variation.id,
+      name: variation.name,
+      title: variation.title,
+      price: variation.priceDelta,
+    })),
+  };
+}
+
+const itemListSelect = {
+  id: true,
+  name: true,
+  description: true,
+  imageUrl: true,
+  price: true,
+  salePrice: true,
+  categoryId: true,
+  updatedAt: true,
+  categoryLinks: {
+    orderBy: { sortOrder: 'asc' as const },
+    select: { categoryId: true },
+  },
+  variations: {
+    where: MENU_ITEM_VARIATION_SELLABLE_WHERE,
+    orderBy: { sortOrder: 'asc' as const },
+    select: { id: true, name: true, title: true, priceDelta: true },
+  },
+};
 
 /** Public view-only menu for a restaurant. Uses the requested branch when it is active. */
 export async function viewMenuPathForSlug(
@@ -101,10 +178,7 @@ export async function viewMenuPathForSlug(
   return `/view-menu/${encodeURIComponent(slug)}/${encodeURIComponent(encodeUrlId(fallback.id))}`;
 }
 
-export async function loadViewMenuCatalog(
-  slug: string,
-  branchId: string
-): Promise<ViewMenuCatalog | null> {
+async function resolveViewMenuContext(slug: string, branchId: string) {
   const restaurant = await db.restaurant.findUnique({
     where: { slug },
     select: { id: true, name: true, currencyCode: true, countryCode: true },
@@ -117,6 +191,18 @@ export async function loadViewMenuCatalog(
   });
   if (!branch) return null;
 
+  return { restaurant, branch, slug };
+}
+
+/** Categories shell only — items load per category. */
+export async function loadViewMenuCategoriesMeta(
+  slug: string,
+  branchId: string
+): Promise<ViewMenuCategoriesMeta | null> {
+  const ctx = await resolveViewMenuContext(slug, branchId);
+  if (!ctx) return null;
+  const { restaurant, branch } = ctx;
+
   const categories = await db.menuCategory.findMany({
     where: {
       restaurantId: restaurant.id,
@@ -126,81 +212,6 @@ export async function loadViewMenuCatalog(
     orderBy: { sortOrder: 'asc' },
     select: { id: true, name: true, imageUrl: true, updatedAt: true },
   });
-  const categoryIds = categories.map((category) => category.id);
-  if (categoryIds.length === 0) {
-    return {
-      restaurantName: restaurant.name,
-      branchId: branch.id,
-      branchName: branch.name,
-      currencyCode: restaurant.currencyCode,
-      countryCode: restaurant.countryCode,
-      branchUrlId: encodeUrlId(branch.id),
-      categories: [],
-    };
-  }
-
-  const items = await db.menuItem.findMany({
-    where: {
-      restaurantId: restaurant.id,
-      isActive: true,
-      OR: [
-        { categoryId: { in: categoryIds } },
-        { categoryLinks: { some: { categoryId: { in: categoryIds } } } },
-      ],
-    },
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      imageUrl: true,
-      price: true,
-      salePrice: true,
-      categoryId: true,
-      updatedAt: true,
-      categoryLinks: {
-        where: { categoryId: { in: categoryIds } },
-        orderBy: { sortOrder: 'asc' },
-        select: { categoryId: true },
-      },
-      variations: {
-        where: {
-          OR: [
-            { restaurantVariationId: null },
-            { restaurantVariation: { isActive: true } },
-          ],
-        },
-        orderBy: { sortOrder: 'asc' },
-        select: { id: true, name: true, title: true, priceDelta: true },
-      },
-    },
-  });
-
-  const byCategory = new Map<string, ViewMenuItem[]>();
-  for (const item of items) {
-    const viewItem: ViewMenuItem = {
-      id: item.id,
-      urlId: encodeUrlId(item.id),
-      name: item.name,
-      description: item.description,
-      imageUrl: itemImage(item, slug),
-      price: item.price,
-      salePrice: item.salePrice,
-      variations: item.variations.map((variation) => ({
-        id: variation.id,
-        name: variation.name,
-        title: variation.title,
-        price: variation.priceDelta,
-      })),
-    };
-    const linked = item.categoryLinks.map((link) => link.categoryId);
-    const homes = linked.length > 0 ? linked : [item.categoryId];
-    for (const categoryId of homes) {
-      if (!categoryIds.includes(categoryId)) continue;
-      const list = byCategory.get(categoryId) ?? [];
-      if (!list.some((row) => row.id === item.id)) list.push(viewItem);
-      byCategory.set(categoryId, list);
-    }
-  }
 
   return {
     restaurantName: restaurant.name,
@@ -209,14 +220,146 @@ export async function loadViewMenuCatalog(
     branchName: branch.name,
     currencyCode: restaurant.currencyCode,
     countryCode: restaurant.countryCode,
-    categories: categories
-      .map((category) => ({
-        id: category.id,
-        name: category.name,
-        imageUrl: resolveCategoryImageUrl(category, { slug }),
-        items: byCategory.get(category.id) ?? [],
-      }))
-      .filter((category) => category.items.length > 0),
+    menus: categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      imageUrl: resolveCategoryImageUrl(category, { slug }),
+    })),
+  };
+}
+
+/** Paginated products for one category. */
+export async function loadViewMenuCategoryItems(
+  slug: string,
+  branchId: string,
+  categoryId: string,
+  page = 1,
+  limit = 24
+): Promise<{
+  categoryId: string;
+  items: ViewMenuItem[];
+  page: number;
+  limit: number;
+  total: number;
+  hasMore: boolean;
+} | null> {
+  const ctx = await resolveViewMenuContext(slug, branchId);
+  if (!ctx) return null;
+  const { restaurant, branch } = ctx;
+
+  const category = await db.menuCategory.findFirst({
+    where: {
+      id: categoryId,
+      restaurantId: restaurant.id,
+      ...CUSTOMER_MENU_CATEGORY_WHERE,
+      ...categoryVisibleForBranch(branch.id),
+    },
+    select: { id: true },
+  });
+  if (!category) return null;
+
+  const safePage = Math.max(1, page);
+  const safeLimit = Math.min(Math.max(1, limit), 48);
+  const skip = (safePage - 1) * safeLimit;
+
+  const where = {
+    restaurantId: restaurant.id,
+    isActive: true,
+    OR: [
+      { categoryId },
+      { categoryLinks: { some: { categoryId } } },
+    ],
+  };
+
+  const [total, rows] = await Promise.all([
+    db.menuItem.count({ where }),
+    db.menuItem.findMany({
+      where,
+      orderBy: [{ name: 'asc' }],
+      skip,
+      take: safeLimit,
+      select: itemListSelect,
+    }),
+  ]);
+
+  const items = rows.map((row) => mapViewMenuItem(row, slug));
+  return {
+    categoryId,
+    items,
+    page: safePage,
+    limit: safeLimit,
+    total,
+    hasMore: skip + rows.length < total,
+  };
+}
+
+/** Full catalog (legacy / fallback). */
+export async function loadViewMenuCatalog(
+  slug: string,
+  branchId: string
+): Promise<ViewMenuCatalog | null> {
+  const meta = await loadViewMenuCategoriesMeta(slug, branchId);
+  if (!meta) return null;
+  if (meta.menus.length === 0) {
+    return {
+      restaurantName: meta.restaurantName,
+      branchId: meta.branchId,
+      branchUrlId: meta.branchUrlId,
+      branchName: meta.branchName,
+      currencyCode: meta.currencyCode,
+      countryCode: meta.countryCode,
+      categories: [],
+    };
+  }
+
+  const categories: ViewMenuCategory[] = [];
+  for (const menu of meta.menus) {
+    const page = await loadViewMenuCategoryItems(
+      slug,
+      branchId,
+      menu.id,
+      1,
+      200
+    );
+    const items = page?.items ?? [];
+    if (items.length === 0) continue;
+    categories.push({
+      id: menu.id,
+      name: menu.name,
+      imageUrl: menu.imageUrl,
+      items,
+    });
+  }
+
+  return {
+    restaurantName: meta.restaurantName,
+    branchId: meta.branchId,
+    branchUrlId: meta.branchUrlId,
+    branchName: meta.branchName,
+    currencyCode: meta.currencyCode,
+    countryCode: meta.countryCode,
+    categories,
+  };
+}
+
+function mapRecommendedItem(
+  item: {
+    id: string;
+    name: string;
+    imageUrl: string | null;
+    price: number;
+    salePrice: number | null;
+    updatedAt: Date;
+  },
+  slug: string
+): ViewMenuRecommendedItem {
+  return {
+    id: item.id,
+    urlId: encodeUrlId(item.id),
+    name: item.name,
+    imageUrl: itemImage(item, slug),
+    price: item.price,
+    salePrice: item.salePrice,
   };
 }
 
@@ -224,19 +367,51 @@ export async function loadViewMenuProduct(
   slug: string,
   branchId: string,
   itemId: string
-): Promise<(ViewMenuProduct & Pick<ViewMenuCatalog, 'restaurantName' | 'branchName' | 'currencyCode' | 'countryCode'>) | null> {
-  const catalog = await loadViewMenuCatalog(slug, branchId);
-  if (!catalog) return null;
+): Promise<
+  | (ViewMenuProduct &
+      Pick<
+        ViewMenuCatalog,
+        'restaurantName' | 'branchName' | 'currencyCode' | 'countryCode'
+      >)
+  | null
+> {
+  const ctx = await resolveViewMenuContext(slug, branchId);
+  if (!ctx) return null;
+  const { restaurant, branch } = ctx;
 
-  let found: { item: ViewMenuItem; categoryName: string } | null = null;
-  for (const category of catalog.categories) {
-    const item = category.items.find((row) => row.id === itemId);
-    if (item) {
-      found = { item, categoryName: category.name };
-      break;
-    }
+  const item = await db.menuItem.findFirst({
+    where: {
+      id: itemId,
+      restaurantId: restaurant.id,
+      isActive: true,
+    },
+    select: {
+      ...itemListSelect,
+      category: { select: { id: true, name: true } },
+      categoryLinks: {
+        orderBy: { sortOrder: 'asc' },
+        take: 1,
+        select: { category: { select: { id: true, name: true } } },
+      },
+    },
+  });
+  if (!item) return null;
+
+  // Ensure item is visible for this branch (via its category).
+  const homeCategory =
+    item.categoryLinks[0]?.category ?? item.category ?? null;
+  if (homeCategory) {
+    const visible = await db.menuCategory.findFirst({
+      where: {
+        id: homeCategory.id,
+        restaurantId: restaurant.id,
+        ...CUSTOMER_MENU_CATEGORY_WHERE,
+        ...categoryVisibleForBranch(branch.id),
+      },
+      select: { id: true },
+    });
+    if (!visible) return null;
   }
-  if (!found) return null;
 
   const [groups, preferences] = await Promise.all([
     db.menuItemAttributeGroup.findMany({
@@ -245,20 +420,49 @@ export async function loadViewMenuProduct(
       select: {
         name: true,
         required: true,
-        linkedProduct: { select: { name: true, isActive: true } },
+        linkedProduct: {
+          select: {
+            id: true,
+            name: true,
+            imageUrl: true,
+            price: true,
+            salePrice: true,
+            updatedAt: true,
+            isActive: true,
+          },
+        },
         linkedCategory: {
           select: {
             name: true,
             items: {
               where: { isActive: true },
-              select: { name: true },
-              take: 40,
+              orderBy: [{ name: 'asc' }],
+              take: 24,
+              select: {
+                id: true,
+                name: true,
+                imageUrl: true,
+                price: true,
+                salePrice: true,
+                updatedAt: true,
+              },
             },
             itemLinks: {
               where: { menuItem: { isActive: true } },
               orderBy: { sortOrder: 'asc' },
-              take: 40,
-              select: { menuItem: { select: { name: true } } },
+              take: 24,
+              select: {
+                menuItem: {
+                  select: {
+                    id: true,
+                    name: true,
+                    imageUrl: true,
+                    price: true,
+                    salePrice: true,
+                    updatedAt: true,
+                  },
+                },
+              },
             },
           },
         },
@@ -277,28 +481,48 @@ export async function loadViewMenuProduct(
     }),
   ]);
 
-  const optionGroups: ViewMenuOptionGroup[] = groups.map((group) => {
-    const fromCategory = [
-      ...(group.linkedCategory?.itemLinks.map((link) => link.menuItem.name) ?? []),
-      ...(group.linkedCategory?.items.map((item) => item.name) ?? []),
-    ];
-    const unique = [...new Set(fromCategory.filter(Boolean))];
-    const productName =
-      group.linkedProduct?.isActive ? group.linkedProduct.name : null;
-    return {
-      name: group.name || group.linkedCategory?.name || productName || '',
-      required: group.required,
-      options: unique.length > 0 ? unique : productName ? [productName] : [],
-    };
-  }).filter((group) => group.name.trim().length > 0);
+  const optionGroups: ViewMenuOptionGroup[] = groups
+    .map((group) => {
+      const byId = new Map<string, ViewMenuRecommendedItem>();
+      for (const link of group.linkedCategory?.itemLinks ?? []) {
+        byId.set(link.menuItem.id, mapRecommendedItem(link.menuItem, slug));
+      }
+      for (const row of group.linkedCategory?.items ?? []) {
+        if (!byId.has(row.id)) byId.set(row.id, mapRecommendedItem(row, slug));
+      }
+      if (group.linkedProduct?.isActive) {
+        byId.set(
+          group.linkedProduct.id,
+          mapRecommendedItem(group.linkedProduct, slug)
+        );
+      }
+      // Don't recommend the product itself.
+      byId.delete(itemId);
+
+      const productName =
+        group.linkedProduct?.isActive ? group.linkedProduct.name : null;
+      const name =
+        group.name || group.linkedCategory?.name || productName || '';
+      return {
+        name,
+        required: group.required,
+        items: [...byId.values()],
+      };
+    })
+    .filter((group) => group.name.trim().length > 0);
+
+  const categoryName =
+    homeCategory?.name ??
+    item.category?.name ??
+    '';
 
   return {
-    restaurantName: catalog.restaurantName,
-    branchName: catalog.branchName,
-    currencyCode: catalog.currencyCode,
-    countryCode: catalog.countryCode,
-    categoryName: found.categoryName,
-    ...found.item,
+    restaurantName: restaurant.name,
+    branchName: branch.name,
+    currencyCode: restaurant.currencyCode,
+    countryCode: restaurant.countryCode,
+    categoryName,
+    ...mapViewMenuItem(item, slug),
     optionGroups,
     preferences: preferences.map((group) => ({
       name: group.parentName,

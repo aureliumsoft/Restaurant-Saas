@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { DASHBOARD_MODULES } from '@/constant/dashboardModules';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useStaffPermissions } from '@/hooks/use-staff-permissions';
 import { entitlementModuleForNav } from '@/lib/entitlements';
@@ -16,6 +17,16 @@ import type { NavItem } from '@/types/Navbar';
 
 /** Core Free sidebar modules (paid modules move to Apps). */
 const FREE_SIDEBAR_KEYS = new Set([
+  'dashboard',
+  'apps',
+  'menu',
+  'categories',
+  'product',
+  'settings',
+]);
+
+/** Same set Apps page hides — core modules never listed as locked apps. */
+const HIDDEN_FROM_APPS = new Set([
   'dashboard',
   'apps',
   'menu',
@@ -48,6 +59,21 @@ function withPremiumFlags(
   });
 }
 
+/** True when the plan still has modules locked behind upgrade (Apps has content). */
+function hasLockedApps(isPaid: (key: string) => boolean): boolean {
+  return DASHBOARD_MODULES.some((m) => {
+    if (HIDDEN_FROM_APPS.has(m.moduleKey)) return false;
+    const entKey = entitlementModuleForNav(m.moduleKey);
+    if (!entKey) return false;
+    return isPaid(entKey);
+  });
+}
+
+function withoutAppsWhenUnlocked(items: NavItem[], showApps: boolean): NavItem[] {
+  if (showApps) return items;
+  return items.filter((item) => item.moduleKey !== 'apps');
+}
+
 function adaptForFreePlan(items: NavItem[]): NavItem[] {
   return items
     .filter((item) => item.moduleKey && FREE_SIDEBAR_KEYS.has(item.moduleKey))
@@ -63,7 +89,7 @@ function adaptForFreePlan(items: NavItem[]): NavItem[] {
  * Nav stays visible for Paid modules and when order-channel toggles are off.
  * Paid modules get `premium: true` (crown in sidebar).
  * Free plan: only core modules + Apps; paid modules leave the sidebar.
- * Apps is shown for all plans (after Settings).
+ * Apps is shown only while the plan still has locked modules (not Pro / full Custom).
  */
 export function useDashboardNavGroups(): DashboardNavGroup[] {
   const { t } = useTranslation();
@@ -73,6 +99,7 @@ export function useDashboardNavGroups(): DashboardNavGroup[] {
 
   return useMemo(() => {
     if (loading || entLoading) return [];
+    const showApps = hasLockedApps(isPaid);
     const groups = navGroupsForPermissions(permissions);
     return groups
       .map((group) => {
@@ -83,6 +110,7 @@ export function useDashboardNavGroups(): DashboardNavGroup[] {
         if (isFree) {
           items = adaptForFreePlan(items);
         }
+        items = withoutAppsWhenUnlocked(items, showApps);
         return { ...group, items };
       })
       .filter((group) => group.items.length > 0);
@@ -97,6 +125,7 @@ export function useDashboardNavItems(): NavItem[] {
 
   return useMemo(() => {
     if (loading || entLoading) return [];
+    const showApps = hasLockedApps(isPaid);
     let items = translateNavItems(
       withPremiumFlags(navItemsForPermissions(permissions), isPaid),
       t
@@ -104,6 +133,6 @@ export function useDashboardNavItems(): NavItem[] {
     if (isFree) {
       items = adaptForFreePlan(items);
     }
-    return items;
+    return withoutAppsWhenUnlocked(items, showApps);
   }, [loading, entLoading, permissions, isPaid, isFree, t]);
 }
