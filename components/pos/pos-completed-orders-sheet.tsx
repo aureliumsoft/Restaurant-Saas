@@ -76,7 +76,7 @@ export function PosCompletedOrdersSheet({
 }: Props) {
   const { t } = useTranslation();
   const { formatMoney, regional } = useOwnerRestaurantRegional();
-  const { orders, loading, refreshing, refresh, removeOrder } =
+  const { orders, riders, loading, refreshing, refresh, removeOrder } =
     usePosCompletedOrders(branchId);
   const [extraOrders, setExtraOrders] = useState<PosCompletedOrderRow[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -84,6 +84,7 @@ export function PosCompletedOrdersSheet({
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [printBusyId, setPrintBusyId] = useState<string | null>(null);
   const [deliverBusyId, setDeliverBusyId] = useState<string | null>(null);
+  const [riderChoice, setRiderChoice] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const displayOrders =
@@ -214,6 +215,29 @@ export function PosCompletedOrdersSheet({
     }
   };
 
+  const handleAssign = async (order: PosCompletedOrderRow) => {
+    const deliveryId = order.dispatch?.id;
+    const riderId = riderChoice[order.id] || order.dispatch?.riderId || '';
+    if (!deliveryId || !riderId) {
+      toast.error(t('pos.sheets.completedOrders.chooseRider'));
+      return;
+    }
+    setDeliverBusyId(order.id);
+    try {
+      await axios.post(
+        `/api/restaurant/deliveries/${deliveryId}/assign`,
+        { riderId },
+        { params: branchId ? { branchId } : undefined }
+      );
+      toast.success(t('pos.sheets.completedOrders.riderAssigned'));
+      refresh();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, t('pos.toasts.couldNotMarkDelivered')));
+    } finally {
+      setDeliverBusyId(null);
+    }
+  };
+
   const handleDelivered = async (order: PosCompletedOrderRow) => {
     setDeliverBusyId(order.id);
     try {
@@ -289,7 +313,17 @@ export function PosCompletedOrdersSheet({
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {t('pos.itemCount', { count: order.itemCount })}
+                        {order.dispatch
+                          ? order.dispatch.riderName
+                            ? ` · ${t('pos.sheets.completedOrders.assignedTo', { name: order.dispatch.riderName })}`
+                            : ` · ${t('pos.sheets.completedOrders.readyForRider')}`
+                          : ''}
                       </p>
+                      {order.dispatch && order.addressLine ? (
+                        <p className="line-clamp-2 text-xs text-muted-foreground">
+                          {order.addressLine}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-2">
                       <p className="font-semibold tabular-nums">
@@ -311,6 +345,7 @@ export function PosCompletedOrdersSheet({
                             <Printer className="h-4 w-4" />
                           )}
                         </Button>
+                        {order.dispatch ? null : (
                         <Button
                           type="button"
                           size="sm"
@@ -325,7 +360,50 @@ export function PosCompletedOrdersSheet({
                           )}
                           {t('pos.sheets.completedOrders.delivered')}
                         </Button>
+                        )}
                       </div>
+                      {order.dispatch ? (
+                        riders.length === 0 ? (
+                          <p className="max-w-40 text-right text-[11px] text-muted-foreground">
+                            {t('pos.sheets.completedOrders.noRidersOnShift')}
+                          </p>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            <select
+                              className="h-8 max-w-36 rounded-md border bg-background px-2 text-xs"
+                              value={riderChoice[order.id] ?? order.dispatch.riderId ?? ''}
+                              onChange={(event) =>
+                                setRiderChoice((current) => ({
+                                  ...current,
+                                  [order.id]: event.target.value,
+                                }))
+                              }
+                            >
+                              <option value="">
+                                {t('pos.sheets.completedOrders.chooseRider')}
+                              </option>
+                              {riders.map((rider) => (
+                                <option key={rider.id} value={rider.id}>
+                                  {rider.legalName}
+                                </option>
+                              ))}
+                            </select>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8"
+                              disabled={printBusy || deliverBusy}
+                              onClick={() => void handleAssign(order)}
+                            >
+                              {deliverBusy ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                t('pos.sheets.completedOrders.assignRider')
+                              )}
+                            </Button>
+                          </div>
+                        )
+                      ) : null}
                     </div>
                   </li>
                 );

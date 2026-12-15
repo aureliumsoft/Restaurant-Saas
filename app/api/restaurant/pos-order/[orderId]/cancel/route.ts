@@ -7,6 +7,7 @@ import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 import { cancelOrderPayments } from '@/lib/order-payment';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
+import { cancelOpenDelivery } from '@/lib/delivery/service';
 import { resolveRouteParams } from '@/lib/resolve-route-id';
 
 export async function PATCH(
@@ -53,6 +54,7 @@ export async function PATCH(
     if (
       status === 'completed' ||
       status === 'delivered' ||
+      status === 'failed' ||
       status === 'canceled' ||
       status === 'cancelled'
     ) {
@@ -67,6 +69,7 @@ export async function PATCH(
         where: { id: order.id },
         data: { status: 'canceled' },
       });
+      await cancelOpenDelivery(tx, order.id, auth.userId);
       await cancelOrderPayments(tx, order.id);
       await tx.kitchenTicket.updateMany({
         where: {

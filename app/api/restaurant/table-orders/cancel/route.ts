@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { cancelOrderPayments } from '@/lib/order-payment';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
+import { cancelOpenDelivery } from '@/lib/delivery/service';
 import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 
 const bodySchema = z.object({
@@ -82,6 +83,7 @@ export async function POST(req: NextRequest) {
           data: { status: 'canceled' },
         });
         await cancelOrderPayments(tx, order.id);
+        await cancelOpenDelivery(tx, order.id, auth.userId);
         await tx.kitchenTicket.updateMany({
           where: {
             orderId: order.id,

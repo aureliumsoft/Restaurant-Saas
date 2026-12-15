@@ -22,11 +22,25 @@ export type PosCompletedOrderRow = {
   paymentAmount: number | null;
   itemCount: number;
   fulfillmentHint?: 'delivery' | 'pickup';
+  customerPhone?: string | null;
+  addressLine?: string | null;
+  dispatch?: {
+    id: string;
+    status: string;
+    riderId: string | null;
+    riderName: string | null;
+  } | null;
+};
+
+export type PosDispatchRider = {
+  id: string;
+  legalName: string;
 };
 
 type CompletedOrdersPayload = {
   orders: PosCompletedOrderRow[];
   total: number;
+  riders: PosDispatchRider[];
 };
 
 async function fetchCompletedOrders(
@@ -35,6 +49,7 @@ async function fetchCompletedOrders(
   const res = await axios.get<{
     data: PosCompletedOrderRow[];
     total?: number;
+    riders?: PosDispatchRider[];
   }>('/api/restaurant/pos-order/completed', {
     params: {
       branchId,
@@ -46,6 +61,7 @@ async function fetchCompletedOrders(
   return {
     orders,
     total: res.data.total ?? orders.length,
+    riders: res.data.riders ?? [],
   };
 }
 
@@ -70,6 +86,7 @@ export function usePosCompletedOrders(branchId: string | null) {
         (current) =>
           current
             ? {
+                ...current,
                 orders: current.orders.filter((o) => o.id !== orderId),
                 total: Math.max(0, current.total - 1),
               }
@@ -98,6 +115,7 @@ export function usePosCompletedOrders(branchId: string | null) {
 
   return {
     orders: data?.orders ?? [],
+    riders: data?.riders ?? [],
     count: data?.total ?? 0,
     loading: Boolean(key) && isLoading && data === undefined,
     refreshing: isValidating,

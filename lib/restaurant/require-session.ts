@@ -10,6 +10,7 @@ import {
 import { db } from '@/lib/db';
 import { getEffectiveDashboardPermissionNames } from '@/lib/restaurant-roles';
 import { getRestaurantForUser } from '@/lib/restaurant-owner';
+import { assertModuleNotPaid } from '@/lib/subscription-plan-enforcement';
 
 export type RestaurantSessionContext = {
   user: { id: string; email: string };
@@ -84,6 +85,14 @@ export async function requireRestaurantSession(
 
   if (options && (options.moduleKey || options.moduleKeys?.length)) {
     const action = options.action ?? 'access';
+    if (options.moduleKey === 'delivery') {
+      const denied = await assertModuleNotPaid(
+        restaurant.id,
+        'delivery',
+        'Delivery'
+      );
+      if (denied) return { ok: false, response: denied };
+    }
     if (!checkModulePermission(permissions, options)) {
       const label =
         options.moduleKeys?.length

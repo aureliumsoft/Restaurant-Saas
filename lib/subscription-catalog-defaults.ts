@@ -75,8 +75,8 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
       bi('Order transactions only', 'Solo transacciones de pedidos'),
       bi('Reports: week & month presets', 'Informes: presets semana y mes'),
       bi(
-        'KDS, inventory, website & kiosk require upgrade',
-        'KDS, inventario, web y kiosco requieren mejora'
+        'Delivery, KDS, inventory, website & kiosk require upgrade',
+        'Reparto, KDS, inventario, web y kiosco requieren mejora'
       ),
     ],
   },
@@ -88,11 +88,14 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
     yearlyPrice: 290,
     priceLabel: bi('€29/mo', '29 €/mes'),
     description: bi(
-      'Small venue — adds KDS and slightly higher catalog limits.',
-      'Local pequeño — añade KDS y límites de catálogo algo mayores.'
+      'Small venue — adds KDS, delivery, and slightly higher catalog limits.',
+      'Local pequeño — añade KDS, reparto y límites de catálogo algo mayores.'
     ),
     features: [
-      bi('Everything useful in Essential, plus KDS', 'Lo útil de Esencial, más KDS'),
+      bi(
+        'Everything useful in Essential, plus KDS and delivery',
+        'Lo útil de Esencial, más KDS y reparto'
+      ),
       bi('Dashboard 7D / 14D / 30D', 'Panel 7D / 14D / 30D'),
       bi(
         'Up to 15 categories / 5 variations / 35 products',

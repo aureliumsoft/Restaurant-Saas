@@ -212,6 +212,7 @@ export default function CheckoutPageClient({
       jazzcash?: { ready: true };
       easypaisa?: { ready: true };
     };
+    codEnabled?: boolean;
   } | null>(null);
   const [paymentConfigLoading, setPaymentConfigLoading] = useState(true);
   const [paymentConfigAttempt, setPaymentConfigAttempt] = useState(0);
@@ -402,6 +403,10 @@ export default function CheckoutPageClient({
       toast.error(t('missingStoreLinkCheckout'));
       return;
     }
+    if (orderType !== 'delivery' || !paymentConfig?.codEnabled) {
+      toast.error(t('websitePaymentsNotConfigured'));
+      return;
+    }
 
     const schedule = readOrderSchedule(orderId);
 
@@ -422,6 +427,8 @@ export default function CheckoutPageClient({
           addressName: orderInfo?.addressName,
           customerPhone: orderInfo?.customerPhone,
           restaurantSlug: slug,
+          latitude: orderInfo?.latitude,
+          longitude: orderInfo?.longitude,
         },
         lines: cart.map((line) => ({
           menuItemId: line.menuItemId,
@@ -435,6 +442,8 @@ export default function CheckoutPageClient({
         total: grandTotal,
         cutlery,
         comment: comment.trim() || undefined,
+        paymentStatus: 'pending' as const,
+        paymentMethod: 'Cash on delivery',
         schedule: schedule
           ? {
               mode: schedule.mode,
@@ -457,11 +466,15 @@ export default function CheckoutPageClient({
       );
       localStorage.removeItem(`cart-${orderId}`);
       clearOnlineOrderPreferences(orderId);
+      const qs = new URLSearchParams({
+        ...(placedId ? { orderId: placedId } : {}),
+        ...(slug ? { restaurantSlug: slug } : {}),
+        ...(typeof result.data.ticketNumber === 'number'
+          ? { ticket: String(result.data.ticketNumber) }
+          : {}),
+      });
       router.push(
-        orderPathWithQuery(
-          `/order/${orderType}/${encodeURIComponent(orderId)}`,
-          orderInfo
-        )
+        `/order/${orderType}/${encodeURIComponent(orderId)}/success?${qs.toString()}`
       );
     } catch (e: unknown) {
       const ex = e as { body?: unknown };
@@ -495,6 +508,8 @@ export default function CheckoutPageClient({
         addressName: orderInfo?.addressName,
         customerPhone: orderInfo?.customerPhone,
         restaurantSlug: slug,
+        latitude: orderInfo?.latitude,
+        longitude: orderInfo?.longitude,
       },
       lines: cart.map((line) => ({
         menuItemId: line.menuItemId,
@@ -817,7 +832,18 @@ export default function CheckoutPageClient({
                       </Button>
                     </div>
                   ) : effectiveSlug ? (
-                    paymentConfigLoading || serviceChargeLoading ? (
+                    <div className="space-y-2">
+                    {orderType === 'delivery' && paymentConfig?.codEnabled ? (
+                      <Button
+                        type="button"
+                        className="w-full"
+                        disabled={submitting || serviceChargeBlocked}
+                        onClick={() => void placeOrder()}
+                      >
+                        {submitting ? t('trackingInProgress') : t('payCashOnDelivery')}
+                      </Button>
+                    ) : null}
+                    {paymentConfigLoading || serviceChargeLoading ? (
                       <div className="flex items-center justify-center py-4">
                         <Loader2 className="h-5 w-5 animate-spin text-primary" />
                       </div>
@@ -973,7 +999,7 @@ export default function CheckoutPageClient({
                           />
                         ) : null}
                       </div>
-                    ) : (
+                    ) : orderType === 'delivery' && paymentConfig?.codEnabled ? null : (
                       <div className="space-y-2">
                         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                           {t('websitePaymentsNotConfigured')}
@@ -989,7 +1015,8 @@ export default function CheckoutPageClient({
                           {t('menuTryAgain')}
                         </Button>
                       </div>
-                    )
+                    )}
+                    </div>
                   ) : (
                     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                       {t('missingStoreLinkReopenMenu')}

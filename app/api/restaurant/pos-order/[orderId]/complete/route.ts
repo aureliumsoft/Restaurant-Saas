@@ -49,6 +49,17 @@ export async function POST(
       );
     }
 
+    const delivery = await db.delivery.findUnique({
+      where: { orderId: order.id },
+      select: { id: true },
+    });
+    if (delivery) {
+      return NextResponse.json(
+        { error: 'Delivery orders are closed by the rider after pickup.' },
+        { status: 409 }
+      );
+    }
+
     await db.$transaction(async (tx) => {
       await tx.order.update({
         where: { id: order.id },

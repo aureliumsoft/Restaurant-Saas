@@ -152,7 +152,10 @@ export async function getEffectiveDashboardPermissionNames(
   });
 
   // Preset Owner role: same — all modules, including new ones added after the role was created.
-  if (employee?.role.slug === RESTAURANT_ROLE_SLUG.OWNER) {
+  if (
+    employee?.role.slug === RESTAURANT_ROLE_SLUG.OWNER ||
+    employee?.role.slug === RESTAURANT_ROLE_SLUG.ADMIN
+  ) {
     return full;
   }
 

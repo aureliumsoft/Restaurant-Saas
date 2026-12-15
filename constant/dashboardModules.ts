@@ -3,6 +3,7 @@ export const DASHBOARD_MODULES = [
   { moduleKey: 'dashboard', title: 'Dashboard', path: '/dashboard' },
   { moduleKey: 'apps', title: 'Apps', path: '/apps' },
   { moduleKey: 'pos', title: 'POS', path: '/pos' },
+  { moduleKey: 'delivery', title: 'Delivery', path: '/delivery' },
   { moduleKey: 'kds', title: 'KDS', path: '/kds' },
   {
     moduleKey: 'order-display',

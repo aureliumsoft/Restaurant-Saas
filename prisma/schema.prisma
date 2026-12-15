@@ -175,6 +175,10 @@ model Restaurant {
   onlineServiceChargeAmount  Float   @default(0)
   /// Offer delivery orders (POS, online, sales).
   deliveryEnabled Boolean @default(true)
+  /// Customer may place a delivery order and pay the rider in cash.
+  codEnabled Boolean @default(false)
+  /// Rider pay per straight-line kilometer. Copied onto each delivery.
+  riderPayPerKm Float @default(0)
   /// Offer dine-in / table orders (POS, kiosk, tables).
   dineInEnabled Boolean @default(true)
   /// Offer in-person card terminal payments (POS, kiosk). Does not affect online checkout.
@@ -230,6 +234,9 @@ model Restaurant {
   ingredientStockEntries IngredientStockEntry[]
   expenses               Expense[]
   menuQrVisits           MenuQrVisit[]
+  riders                 Rider[]
+  deliveries             Delivery[]
+  riderPayments          RiderPayment[]
 }
 
 /// Anonymous daily unique visitor for public view-menu / QR scans (Free dashboard).
@@ -435,6 +442,7 @@ model Branch {
   ingredientStockEntries IngredientStockEntry[]
   expenses         Expense[]
   hiddenCategories MenuCategoryHiddenBranch[]
+  deliveries       Delivery[]
 
   @@index([restaurantId])
   @@index([restaurantId, isActive])
@@ -769,6 +777,7 @@ model Employee {
   user       User             @relation(fields: [userId], references: [id])
   role       Role             @relation(fields: [roleId], references: [id])
   branches   EmployeeBranch[]
+  rider      Rider?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1208,6 +1217,7 @@ model Order {
   diningTable    DiningTable?     @relation(fields: [diningTableId], references: [id], onDelete: SetNull)
   posShift       PosShift?        @relation(fields: [posShiftId], references: [id], onDelete: SetNull)
   ingredientStockEntries IngredientStockEntry[]
+  delivery               Delivery?
 
   @@index([restaurantId])
   @@index([branchId])
@@ -1499,4 +1509,102 @@ model Expense {
   @@index([branchId, occurredAt])
   @@index([type, occurredAt])
   @@index([ingredientId])
+}
+
+enum DeliveryStatus {
+  QUEUED
+  READY
+  ASSIGNED
+  PICKED_UP
+  DELIVERED
+  FAILED
+  CANCELED
+}
+
+/// Staff member who delivers orders. Legal name and ID are for the owner's pay statement.
+model Rider {
+  id           String   @id @default(uuid())
+  restaurantId String
+  employeeId   String   @unique
+  legalName    String
+  idNumber     String   @default("")
+  phone        String   @default("")
+  onShift      Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  employee   Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  deliveries Delivery[]
+  payments   RiderPayment[]
+
+  @@index([restaurantId, isActive])
+  @@index([restaurantId, onShift])
+}
+
+/// One delivery trip for an order. Kilometers and rider pay are snapshotted at creation.
+model Delivery {
+  id             String         @id @default(uuid())
+  orderId        String         @unique
+  restaurantId   String
+  branchId       String?
+  riderId        String?
+  status         DeliveryStatus @default(QUEUED)
+  distanceKm     Float?
+  payPerKm       Float?
+  payAmount      Float?
+  amountSettled  Float          @default(0)
+  cashDue        Float          @default(0)
+  cashCollected  Float?
+  customerName   String         @default("")
+  customerPhone  String         @default("")
+  addressLine    String         @default("")
+  customerLat    Float?
+  customerLng    Float?
+  assignedAt     DateTime?
+  pickedUpAt     DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  branch     Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  rider      Rider?          @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  events     DeliveryEvent[]
+
+  @@index([restaurantId, status])
+  @@index([restaurantId, riderId])
+  @@index([branchId, status])
+}
+
+model DeliveryEvent {
+  id          String         @id @default(uuid())
+  deliveryId  String
+  status      DeliveryStatus
+  actorUserId String?
+  note        String?
+  createdAt   DateTime       @default(now())
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, createdAt])
+}
+
+/// Cash or account payment the owner records against a rider's open balance.
+model RiderPayment {
+  id           String   @id @default(uuid())
+  restaurantId String
+  riderId      String
+  amount       Float
+  paidAt       DateTime @default(now())
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  rider      Rider      @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, paidAt])
+  @@index([restaurantId, paidAt])
 }

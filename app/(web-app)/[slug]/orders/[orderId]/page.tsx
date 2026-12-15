@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ProductLineDetails } from '@/components/orders/product-line-details';
 import { useRestaurantRegional } from '@/hooks/use-restaurant-regional';
 import { restaurantOrdersPath } from '@/lib/customer-storefront-paths';
+import { customerOrderStatusI18nKey } from '@/lib/delivery/customer-status';
 
 type OrderDetail = {
   id: string;
@@ -138,7 +139,10 @@ export default function CustomerOrderDetailPage() {
               <CardTitle className="flex items-center justify-between gap-3 text-lg">
                 <span>#{order.shortOrderId}</span>
                 <span className="text-sm font-medium uppercase text-muted-foreground">
-                  {order.status}
+                  {(() => {
+                    const key = customerOrderStatusI18nKey(order.status);
+                    return key ? t(key) : order.status;
+                  })()}
                 </span>
               </CardTitle>
             </CardHeader>

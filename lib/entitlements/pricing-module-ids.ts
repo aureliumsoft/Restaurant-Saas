@@ -10,6 +10,7 @@ import {
 export const PRICING_ID_TO_MODULE_KEY: Record<string, ModuleKey> = {
   dashboard: 'dashboard',
   pos: 'pos',
+  delivery: 'delivery',
   kds: 'kds',
   order_display: 'orderDisplay',
   categories: 'categories',
@@ -34,6 +35,7 @@ export const PRICING_ID_TO_MODULE_KEY: Record<string, ModuleKey> = {
 export const MODULE_KEY_TO_PRICING_ID: Record<ModuleKey, string> = {
   dashboard: 'dashboard',
   pos: 'pos',
+  delivery: 'delivery',
   kds: 'kds',
   orderDisplay: 'order_display',
   categories: 'categories',

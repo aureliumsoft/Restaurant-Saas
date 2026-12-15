@@ -106,6 +106,7 @@ export type PublicRestaurantPaymentConfig = {
     jazzcash?: { ready: true };
     easypaisa?: { ready: true };
   };
+  codEnabled: boolean;
 };
 
 function paypalDto(
@@ -608,6 +609,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
     where: { slug },
     select: {
       customerPaymentProvider: true,
+      codEnabled: true,
       paypalCredentials: true,
       stripeCredentials: true,
       jazzCashCredentials: true,
@@ -630,6 +632,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
         ready: false,
         currencyCode: restaurantCurrency,
         countryCode: restaurantCountry,
+        codEnabled: restaurant.codEnabled,
       };
     }
     const paypalCurrency = toPayPalCurrencyCode(
@@ -650,6 +653,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
         mode: normalizePayPalMode(creds!.mode),
         buyerCountry: paypalCountry,
       },
+      codEnabled: restaurant.codEnabled,
     };
   }
 
@@ -661,6 +665,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
         ready: false,
         currencyCode: restaurantCurrency,
         countryCode: restaurantCountry,
+        codEnabled: restaurant.codEnabled,
       };
     }
     return {
@@ -668,6 +673,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
       ready: true,
       currencyCode: restaurantCurrency,
       countryCode: restaurantCountry,
+      codEnabled: restaurant.codEnabled,
       stripe: {
         publishableKey: creds!.publishableKey,
         mode: normalizeStripeMode(
@@ -696,6 +702,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
       currencyCode: restaurantCurrency,
       countryCode: restaurantCountry,
       wallets: jazzReady || easyReady ? wallets : undefined,
+      codEnabled: restaurant.codEnabled,
     };
   }
 
@@ -704,6 +711,7 @@ export async function getPublicRestaurantPaymentConfigBySlug(
     ready: false,
     currencyCode: restaurantCurrency,
     countryCode: restaurantCountry,
+    codEnabled: restaurant.codEnabled,
   };
 }
 

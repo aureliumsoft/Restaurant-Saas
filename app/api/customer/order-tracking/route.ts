@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
+import { customerDeliveryStatusLabel } from '@/lib/delivery/customer-status';
 import { orderItemDisplayName } from '@/lib/orders/order-item-name';
 import { resolveRouteId } from '@/lib/resolve-route-id';
 
@@ -18,12 +19,11 @@ export async function GET(req: NextRequest) {
     ticketNumber: true,
     status: true,
     total: true,
+    orderScheduleAt: true,
+    orderScheduleSlot: true,
     address: true,
     createdAt: true,
     updatedAt: true,
-    customer: {
-      select: { id: true, name: true, phone: true, email: true },
-    },
     payments: {
       orderBy: { createdAt: 'desc' as const },
       select: { id: true, amount: true, status: true, method: true, createdAt: true },
@@ -34,8 +34,9 @@ export async function GET(req: NextRequest) {
       select: { status: true },
     },
     branch: {
-      select: { name: true, address: true },
+      select: { name: true },
     },
+    delivery: { select: { status: true } },
     items: {
       select: {
         id: true,
@@ -61,9 +62,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Order not found' }, { status: 404 });
   }
 
-  const fulfillment =
-    typeof order.address === 'string' &&
-    order.address.includes('Fulfillment: Delivery')
+  const fulfillment = order.delivery
+    ? 'delivery'
+    : typeof order.address === 'string' &&
+        order.address.includes('Fulfillment: Delivery')
       ? 'delivery'
       : 'pickUp';
 
@@ -72,16 +74,16 @@ export async function GET(req: NextRequest) {
       id: order.id,
       shortOrderId: order.shortOrderId,
       ticketNumber: order.ticketNumber,
-      status: order.status,
+      status: customerDeliveryStatusLabel(order.status, order.delivery?.status),
+      statusCode: order.status,
       kitchenStatus: order.kitchenTickets[0]?.status ?? order.status,
       fulfillment,
       total: order.total,
-      address: order.address,
+      promisedAt: order.orderScheduleAt?.toISOString() ?? null,
+      promisedSlot: order.orderScheduleSlot,
       branchName: order.branch?.name ?? null,
-      branchAddress: order.branch?.address ?? null,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
-      customer: order.customer,
       payment: order.payments[0]
         ? {
             ...order.payments[0],

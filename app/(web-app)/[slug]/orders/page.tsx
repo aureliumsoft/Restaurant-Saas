@@ -15,6 +15,7 @@ import {
   restaurantOrdersPath,
   restaurantStorefrontPath,
 } from '@/lib/customer-storefront-paths';
+import { customerOrderStatusI18nKey } from '@/lib/delivery/customer-status';
 
 type OrderListItem = {
   id: string;
@@ -168,7 +169,10 @@ export default function CustomerOrdersPage() {
               <div className="text-right">
                 <p className="font-bold text-primary">{formatMoney(order.total)}</p>
                 <p className="mt-1 text-xs uppercase tracking-wide text-[#64748b]">
-                  {order.status}
+                  {(() => {
+                    const key = customerOrderStatusI18nKey(order.status);
+                    return key ? t(key) : order.status;
+                  })()}
                 </p>
               </div>
             </div>

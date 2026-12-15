@@ -1,3 +1,4 @@
+import { DeliveryStatus } from '@prisma/client';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
@@ -68,7 +69,19 @@ export async function GET(req: NextRequest) {
       restaurantId: auth.restaurantId,
       ...orderBranchWhere(branchId),
       createdAt: todayBounds,
-      status: { equals: 'completed', mode: 'insensitive' as const },
+      OR: [
+        {
+          status: { equals: 'completed', mode: 'insensitive' as const },
+          delivery: { is: null },
+        },
+        {
+          delivery: {
+            is: {
+              status: { in: [DeliveryStatus.READY, DeliveryStatus.ASSIGNED] },
+            },
+          },
+        },
+      ],
     };
 
     if (req.nextUrl.searchParams.get('count') === '1') {
@@ -76,7 +89,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ count });
     }
 
-    const [orders, total] = await Promise.all([
+    const [orders, total, riders] = await Promise.all([
       db.order.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
@@ -92,16 +105,34 @@ export async function GET(req: NextRequest) {
         createdAt: true,
         updatedAt: true,
         address: true,
-        customer: { select: { name: true } },
+        customer: { select: { name: true, phone: true } },
         items: { select: { quantity: true } },
         payments: {
           orderBy: { createdAt: 'desc' },
           take: 1,
           select: { method: true, amount: true, status: true },
         },
+        delivery: {
+          select: {
+            id: true,
+            status: true,
+            addressLine: true,
+            customerPhone: true,
+            rider: { select: { id: true, legalName: true } },
+          },
+        },
       },
     }),
       db.order.count({ where }),
+      db.rider.findMany({
+        where: {
+          restaurantId: auth.restaurantId,
+          isActive: true,
+          onShift: true,
+        },
+        orderBy: { legalName: 'asc' },
+        select: { id: true, legalName: true },
+      }),
     ]);
 
     const hasMore = orders.length > limit;
@@ -117,14 +148,28 @@ export async function GET(req: NextRequest) {
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       customerName: order.customer?.name ?? null,
+      customerPhone: order.delivery?.customerPhone || order.customer?.phone || null,
       paymentMethod: order.payments[0]?.method ?? null,
       paymentAmount: order.payments[0]?.amount ?? null,
       itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
-      fulfillmentHint: order.address?.trim() ? 'delivery' : 'pickup',
+      fulfillmentHint: order.delivery ? 'delivery' : 'pickup',
+      addressLine: order.delivery?.addressLine || order.address || null,
+      dispatch:
+        order.delivery &&
+        (order.delivery.status === DeliveryStatus.READY ||
+          order.delivery.status === DeliveryStatus.ASSIGNED)
+          ? {
+              id: order.delivery.id,
+              status: order.delivery.status,
+              riderId: order.delivery.rider?.id ?? null,
+              riderName: order.delivery.rider?.legalName ?? null,
+            }
+          : null,
     }));
 
     return NextResponse.json({
       data: withUrlIds(data),
+      riders,
       total,
       pagination: {
         limit,

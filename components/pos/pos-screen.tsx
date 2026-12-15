@@ -2480,7 +2480,7 @@ export function PosScreen({
     terminalProcessing,
   ]);
 
-  function handleSelectPaymentMode(mode: 'cash' | 'card') {
+  function handleSelectPaymentMode(mode: 'cash' | 'card' | 'cod') {
     setPaymentMode(mode);
     resetCardPayment();
     setAmountPaid('');
@@ -2664,6 +2664,10 @@ export function PosScreen({
 
   const isCardPaymentComplete = cardPaymentStatus === 'success';
   const isCardMode = paymentMode === 'card';
+  const isCodMode =
+    paymentMode === 'cod' &&
+    isDeliveryMode &&
+    fulfillmentSettings.codEnabled;
   const cashAmountPaid = Number(amountPaid) || 0;
   const cashPaidCoversTotal = cashAmountPaid + 1e-9 >= grandTotal;
 
@@ -2675,6 +2679,7 @@ export function PosScreen({
     if (!requireActiveShift()) return;
     const effectivePaymentMode = opts?.paymentMode ?? paymentMode;
     const effectivePayment = opts?.payment ?? payment;
+    const isCod = effectivePaymentMode === 'cod';
     const isEditingKiosk =
       Boolean(editingOrderId) && editingOrderSource === 'kiosk';
     if (cart.length === 0) {
@@ -2699,6 +2704,7 @@ export function PosScreen({
     if (
       !isEditingKiosk &&
       !isTableOpenCheck &&
+      !isCod &&
       !effectivePayment.trim()
     ) {
       toast.warn(t('pos.toasts.enterPaymentAmount'));
@@ -2719,6 +2725,7 @@ export function PosScreen({
     if (
       !isEditingKiosk &&
       !isTableOpenCheck &&
+      !isCod &&
       effectivePaymentMode !== 'card' &&
       effectivePaymentMode !== 'card_terminal' &&
       Number(effectivePayment) + 1e-9 < grandTotal
@@ -2760,12 +2767,11 @@ export function PosScreen({
       const isEditing = Boolean(editingOrderId);
       const isTerminal = effectivePaymentMode === 'card_terminal';
       // Card (or terminal after success) completes pay at place; cash table tabs stay pending.
-      const resolvedPaymentStatus = isTerminal
+      // Cash on delivery stays pending until the rider records what was collected.
+      const resolvedPaymentStatus = isTerminal || isTableOpenCheck || isCod
         ? 'pending'
-        : isTableOpenCheck
-          ? 'pending'
-          : 'completed';
-      const paymentAmount = isTerminal
+        : 'completed';
+      const paymentAmount = isTerminal || isCod
         ? grandTotal.toFixed(2)
         : isTableOpenCheck
           ? (effectivePayment.trim() || grandTotal.toFixed(2))
@@ -2781,7 +2787,7 @@ export function PosScreen({
         serviceChargeAmount: activeServiceChargeAmount,
         customerName: nameTrim || undefined,
         customerPhone: phoneTrim || undefined,
-        tableId: tableTrim || undefined,
+        tableId: isDeliveryMode ? undefined : tableTrim || undefined,
         orderMode,
         branchId: selectedBranchId || undefined,
         items: cart.map((l) => ({
@@ -3258,10 +3264,21 @@ export function PosScreen({
   ]);
 
   useEffect(() => {
+    if (
+      (!isDeliveryMode || !fulfillmentSettings.codEnabled) &&
+      paymentMode === 'cod'
+    ) {
+      setPaymentMode('cash');
+    }
     if (!fulfillmentSettings.cardPaymentsEnabled && paymentMode === 'card') {
       setPaymentMode('cash');
     }
-  }, [fulfillmentSettings.cardPaymentsEnabled, paymentMode]);
+  }, [
+    fulfillmentSettings.cardPaymentsEnabled,
+    fulfillmentSettings.codEnabled,
+    isDeliveryMode,
+    paymentMode,
+  ]);
 
   const selectedTableName =
     selectedTableLabel ||
@@ -4399,6 +4416,20 @@ export function PosScreen({
                           {t('pos.card')}
                         </Button>
                         ) : null}
+                        {isDeliveryMode && fulfillmentSettings.codEnabled ? (
+                        <Button
+                          type="button"
+                          variant={paymentMode === 'cod' ? 'default' : 'outline'}
+                          className={cn(
+                            'h-11 justify-start gap-2 rounded-xl col-span-2',
+                            paymentMode === 'cod' && POS_ACCENT_BTN
+                          )}
+                          onClick={() => handleSelectPaymentMode('cod')}
+                        >
+                          <Banknote className="h-4 w-4" />
+                          {t('pos.cashOnDelivery')}
+                        </Button>
+                        ) : null}
                       </div>
                     </div>
 
@@ -4462,6 +4493,10 @@ export function PosScreen({
                           )}
                         </div>
                       </div>
+                    ) : isCodMode ? (
+                      <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                        {t('pos.cashOnDeliveryHint')}
+                      </p>
                     ) : (
                       <div className="space-y-1.5">
                         <label className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -4574,7 +4609,9 @@ export function PosScreen({
                     cardPaymentStatus === 'success' ||
                     (isEditingKioskOrder || tablePayOnLeave
                       ? isTableMode && !tableId.trim()
-                      : isCardMode
+                      : isCodMode
+                        ? false
+                        : isCardMode
                         ? !isCardPaymentComplete
                         : isTableMode
                           ? !tableId.trim() ||
@@ -4601,8 +4638,8 @@ export function PosScreen({
                       });
                       return;
                     }
-                    const pm = isCardMode ? 'card' : 'cash';
-                    const pay = isCardMode
+                    const pm = isCodMode ? 'cod' : isCardMode ? 'card' : 'cash';
+                    const pay = isCardMode || isCodMode
                       ? grandTotal.toFixed(2)
                       : (Number(amountPaid) || 0).toFixed(2);
                     setPaymentMode(pm);

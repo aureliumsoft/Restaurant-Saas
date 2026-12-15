@@ -12,6 +12,7 @@ import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
 import { withUrlId, withUrlIds } from '@/lib/with-url-id';
 import { resolveRouteId } from '@/lib/resolve-route-id';
+import { isCashOnDeliveryMethod } from '@/lib/delivery/payment-method';
 import { isPendingPaymentStatus } from '@/lib/sales-order-status';
 import { isDineInPayBeforeKitchen } from '@/lib/restaurant-dine-in-payment';
 
@@ -325,7 +326,7 @@ export async function POST(req: NextRequest) {
         payments: {
           orderBy: { createdAt: 'desc' },
           take: 1,
-          select: { status: true },
+          select: { status: true, method: true },
         },
         items: {
           select: {
@@ -359,9 +360,12 @@ export async function POST(req: NextRequest) {
     const tableAllowsUnpaidKitchen =
       isTableTab && !isDineInPayBeforeKitchen(restaurant?.dineInPaymentTiming);
 
+    const latestPayment = order.payments[0];
+    const cashOnDelivery = isCashOnDeliveryMethod(latestPayment?.method);
     if (
       !tableAllowsUnpaidKitchen &&
-      isPendingPaymentStatus(order.payments[0]?.status)
+      !cashOnDelivery &&
+      isPendingPaymentStatus(latestPayment?.status)
     ) {
       return NextResponse.json(
         {

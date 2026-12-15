@@ -173,6 +173,14 @@ export function orderBranchWhere(branchId: string | null) {
   return { branchId };
 }
 
+/** Limit a delivery query to the branch this login is currently using. */
+export function activeBranchWhere(
+  scope: BranchScope | null | undefined
+): { branchId: string } | Record<string, never> {
+  if (!scope?.activeBranchId) return {};
+  return { branchId: scope.activeBranchId };
+}
+
 export function tableBranchWhere(branchId: string | null) {
   if (!branchId) return {};
   return { branchId };

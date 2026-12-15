@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { cancelOrderPayments } from '@/lib/order-payment';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
+import { cancelOpenDelivery } from '@/lib/delivery/service';
 import { resolveRouteParams } from '@/lib/resolve-route-id';
 import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 
@@ -35,7 +36,13 @@ export async function PATCH(
     }
 
     const status = String(order.status ?? '').toLowerCase();
-    if (status === 'completed' || status === 'canceled') {
+    if (
+      status === 'completed' ||
+      status === 'canceled' ||
+      status === 'cancelled' ||
+      status === 'delivered' ||
+      status === 'failed'
+    ) {
       return NextResponse.json(
         { error: `Order is already ${status}` },
         { status: 409 }
@@ -47,6 +54,7 @@ export async function PATCH(
         where: { id: order.id },
         data: { status: 'canceled' },
       });
+      await cancelOpenDelivery(tx, order.id, auth.userId);
       await cancelOrderPayments(tx, order.id);
       if (order.diningTableId) {
         await releaseDiningTableIfIdle(tx, order.diningTableId);

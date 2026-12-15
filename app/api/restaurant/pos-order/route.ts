@@ -27,6 +27,10 @@ import {
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { resolvePosPaymentLedgerAmount } from '@/lib/order-payment';
 import { getOpenPosShift } from '@/lib/pos-shift';
+import {
+  CASH_ON_DELIVERY_METHOD,
+  createQueuedDelivery,
+} from '@/lib/delivery/service';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
 import {
   consumeIngredientsForOrder,
@@ -191,6 +195,7 @@ export async function POST(req: NextRequest) {
         ...RESTAURANT_SERVICE_CHARGE_DB_SELECT,
         ...RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
         dineInPaymentTiming: true,
+        riderPayPerKm: true,
       },
     }),
       normalizePosOrderLines({
@@ -246,6 +251,20 @@ export async function POST(req: NextRequest) {
     if (address && !fulfillmentSettings.deliveryEnabled) {
       return NextResponse.json(
         { error: 'Delivery orders are not enabled for this restaurant' },
+        { status: 403 }
+      );
+    }
+    const posDelivery = Boolean(address) && !diningTableId;
+    const posCashOnDelivery = paymentMode === 'cod';
+    if (posCashOnDelivery && !posDelivery) {
+      return NextResponse.json(
+        { error: 'Cash on delivery is only for delivery orders' },
+        { status: 400 }
+      );
+    }
+    if (posCashOnDelivery && !restaurantCharges?.codEnabled) {
+      return NextResponse.json(
+        { error: 'Cash on delivery is turned off' },
         { status: 403 }
       );
     }
@@ -385,6 +404,28 @@ export async function POST(req: NextRequest) {
           throw new Error('Failed to create order after ticket retries');
         }
 
+        if (posDelivery && branchId) {
+          const branch = await tx.branch.findUnique({
+            where: { id: branchId },
+            select: { latitude: true, longitude: true },
+          });
+          await createQueuedDelivery(tx, {
+            orderId: order.id,
+            restaurantId,
+            branchId,
+            customerName: customerNameTrim || 'Walk-in',
+            customerPhone: customerPhoneTrim,
+            addressLine: address ?? '',
+            branchLat: branch?.latitude ?? null,
+            branchLng: branch?.longitude ?? null,
+            customerLat: null,
+            customerLng: null,
+            payPerKm: restaurantCharges?.riderPayPerKm ?? 0,
+            cashDue: posCashOnDelivery ? grandTotal : 0,
+            actorUserId: auth.userId,
+          });
+        }
+
         await createOrderItemsWithModifiers(tx, order.id, normalizedItems);
 
         await consumeIngredientsForOrder(tx, {
@@ -407,8 +448,8 @@ export async function POST(req: NextRequest) {
           data: {
             orderId: order.id,
             amount: ledgerAmount,
-            status: initialPaymentStatus,
-            method: methodLabel,
+            status: posCashOnDelivery ? 'pending' : initialPaymentStatus,
+            method: posCashOnDelivery ? CASH_ON_DELIVERY_METHOD : methodLabel,
             restaurantId,
           },
         });

@@ -63,6 +63,7 @@ function row(
 export const PRICING_MODULE_ROWS: PricingModuleRow[] = [
   row('dashboard', 'Live Business Overview', ['limited', 'limited', 'limited', 'limited', 'full', 'full', 'full'], 'scale_dashboard'),
   row('pos', 'Checkout & Orders', ['paid', 'limited', 'limited', 'limited', 'full', 'full', 'full']),
+  row('delivery', 'Delivery Management', ['paid', 'paid', 'full', 'full', 'full', 'full', 'full']),
   row('kds', 'Kitchen Display Screen', ['paid', 'paid', 'full', 'full', 'full', 'full', 'selection']),
   row('order_display', 'Customer Order Screen', ['paid', 'paid', 'paid', 'paid', 'full', 'full', 'selection']),
   row('categories', 'Menu Categories', ['limited', 'limited', 'limited', 'limited', 'limited', 'full', 'full']),

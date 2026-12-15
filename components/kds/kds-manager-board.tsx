@@ -33,6 +33,7 @@ import {
 import { useOwnerRestaurantRegional } from '@/hooks/use-restaurant-regional';
 import { useRestaurantFulfillmentSettings } from '@/hooks/use-restaurant-fulfillment-settings';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
+import { isCashOnDeliveryMethod } from '@/lib/delivery/payment-method';
 import { isPendingPaymentStatus } from '@/lib/sales-order-status';
 import { FeatureDisabledScreen } from '@/components/common/feature-disabled-screen';
 import { useTranslation } from 'react-i18next';
@@ -72,6 +73,16 @@ type PendingOrder = {
     }[];
   }[];
 };
+
+function kitchenBlockedByPayment(order: {
+  paymentStatus: string | null;
+  paymentMethod: string | null;
+}): boolean {
+  return (
+    isPendingPaymentStatus(order.paymentStatus) &&
+    !isCashOnDeliveryMethod(order.paymentMethod)
+  );
+}
 
 function tokenLabel(o: {
   ticketNumber: number | null;
@@ -183,7 +194,7 @@ export function KdsManagerBoard() {
 
   async function proceed(orderId: string): Promise<boolean> {
     const order = orders.find((o) => o.id === orderId);
-    if (order && isPendingPaymentStatus(order.paymentStatus)) {
+    if (order && kitchenBlockedByPayment(order)) {
       toast.warn(t('kds.paymentPendingWarning'));
       return false;
     }
@@ -304,7 +315,7 @@ export function KdsManagerBoard() {
       ) : (
         <div className="space-y-4">
           {orders.map((o) => {
-            const paymentPending = isPendingPaymentStatus(o.paymentStatus);
+            const paymentPending = kitchenBlockedByPayment(o);
             return (
               <Card key={o.id}>
                 <CardHeader className="pb-3">

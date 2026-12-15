@@ -36,6 +36,17 @@ export async function POST(
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
+    const delivery = await db.delivery.findUnique({
+      where: { orderId: order.id },
+      select: { status: true },
+    });
+    if (delivery && delivery.status !== 'DELIVERED') {
+      return NextResponse.json(
+        { error: 'The rider marks a delivery as delivered.' },
+        { status: 409 }
+      );
+    }
+
     if (!isCompletedOrderStatus(order.status)) {
       return NextResponse.json(
         { error: 'Only completed orders can be marked as delivered.' },

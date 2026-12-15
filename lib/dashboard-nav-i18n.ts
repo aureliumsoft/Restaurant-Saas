@@ -29,6 +29,7 @@ const PATH_SEGMENT_MODULE: Record<string, string> = {
   'free-dashboard': 'dashboard',
   apps: 'apps',
   pos: 'pos',
+  delivery: 'delivery',
   kds: 'kds',
   'order-display': 'order-display',
   branched: 'branched',

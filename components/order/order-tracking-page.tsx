@@ -11,16 +11,19 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useRestaurantRegional } from '@/hooks/use-restaurant-regional';
 import { restaurantStorefrontPath } from '@/lib/customer-storefront-paths';
+import { customerOrderStatusI18nKey } from '@/lib/delivery/customer-status';
 
 type TrackingResult = {
   id: string;
   shortOrderId?: string;
   ticketNumber: number | null;
   status: string;
+  statusCode?: string;
   total: number;
+  promisedAt?: string | null;
+  promisedSlot?: string | null;
   createdAt: string;
   updatedAt: string;
-  customer: { name: string; phone: string; email: string | null } | null;
   payment: { amount: number; status: string; method: string; createdAt: string } | null;
   items: Array<{ id: string; name: string; quantity: number; price: number }>;
 };
@@ -114,8 +117,23 @@ export function OrderTrackingPage({
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <p>
-                <strong>{t('orderStatusColon')}</strong> {result.status}
+                <strong>{t('orderStatusColon')}</strong>{' '}
+                {(() => {
+                  const key = customerOrderStatusI18nKey(
+                    result.statusCode ?? result.status
+                  );
+                  return key ? t(key) : result.status;
+                })()}
               </p>
+              {result.promisedAt || result.promisedSlot ? (
+                <p>
+                  <strong>{t('promisedTime')}:</strong>{' '}
+                  {result.promisedSlot ||
+                    (result.promisedAt
+                      ? new Date(result.promisedAt).toLocaleString()
+                      : '')}
+                </p>
+              ) : null}
               <p>
                 <strong>{t('paymentStatusColon')}</strong>{' '}
                 {result.payment?.status ?? t('na')}
@@ -127,14 +145,6 @@ export function OrderTrackingPage({
               <p>
                 <strong>{t('totalColon')}</strong> {formatMoney(result.total)}
               </p>
-              {result.customer ? (
-                <div className="rounded border p-3">
-                  <p className="font-medium">{t('customer')}</p>
-                  <p>{result.customer.name}</p>
-                  <p>{result.customer.phone}</p>
-                  {result.customer.email ? <p>{result.customer.email}</p> : null}
-                </div>
-              ) : null}
             </CardContent>
           </Card>
         ) : null}

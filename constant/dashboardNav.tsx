@@ -14,7 +14,7 @@ export const DASHBOARD_NAV_GROUPS: DashboardNavGroupDef[] = [
   },
   {
     groupKey: 'operations',
-    moduleKeys: ['pos', 'kds', 'order-display'],
+    moduleKeys: ['pos', 'delivery', 'kds', 'order-display'],
   },
   {
     groupKey: 'catalog',

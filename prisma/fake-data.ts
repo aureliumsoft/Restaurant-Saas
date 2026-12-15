@@ -1,4 +1,4 @@
-import { AttributeSelectionType, RecommendationSourceType, RecommendationMultipleMode, SubscriptionPlan, SubscriptionStatus, EmployeeInviteStatus, CatProduct, IngredientUnit, IngredientStockEntrySource, OrderSourceType, PosShiftStatus, CustomerPaymentProvider, DineInPaymentTiming, DiningTableShape, DiningTableStatus, CustomPlanRequestStatus, ExpenseType } from '@prisma/client';
+import { AttributeSelectionType, RecommendationSourceType, RecommendationMultipleMode, SubscriptionPlan, SubscriptionStatus, EmployeeInviteStatus, CatProduct, IngredientUnit, IngredientStockEntrySource, OrderSourceType, PosShiftStatus, CustomerPaymentProvider, DineInPaymentTiming, DiningTableShape, DiningTableStatus, CustomPlanRequestStatus, ExpenseType, DeliveryStatus } from '@prisma/client';
 import { faker } from '@faker-js/faker';
 import Decimal from 'decimal.js';
 
@@ -92,6 +92,8 @@ export function fakeRestaurantComplete() {
     onlineServiceChargeEnabled: false,
     onlineServiceChargeAmount: 0,
     deliveryEnabled: true,
+    codEnabled: false,
+    riderPayPerKm: 0,
     dineInEnabled: true,
     cardPaymentsEnabled: true,
     websiteEnabled: true,
@@ -1352,5 +1354,99 @@ export function fakeExpenseComplete() {
     createdByUserId: undefined,
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeRider() {
+  return {
+    legalName: faker.lorem.words(5),
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeRiderComplete() {
+  return {
+    id: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    employeeId: faker.string.uuid(),
+    legalName: faker.lorem.words(5),
+    idNumber: '',
+    phone: '',
+    onShift: false,
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeDelivery() {
+  return {
+    distanceKm: undefined,
+    payPerKm: undefined,
+    payAmount: undefined,
+    cashCollected: undefined,
+    customerLat: undefined,
+    customerLng: undefined,
+    assignedAt: undefined,
+    pickedUpAt: undefined,
+    closedAt: undefined,
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeDeliveryComplete() {
+  return {
+    id: faker.string.uuid(),
+    orderId: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    branchId: undefined,
+    riderId: undefined,
+    status: DeliveryStatus.QUEUED,
+    distanceKm: undefined,
+    payPerKm: undefined,
+    payAmount: undefined,
+    amountSettled: 0,
+    cashDue: 0,
+    cashCollected: undefined,
+    customerName: '',
+    customerPhone: '',
+    addressLine: '',
+    customerLat: undefined,
+    customerLng: undefined,
+    assignedAt: undefined,
+    pickedUpAt: undefined,
+    closedAt: undefined,
+    createdAt: new Date(),
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeDeliveryEvent() {
+  return {
+    status: faker.helpers.arrayElement([DeliveryStatus.QUEUED, DeliveryStatus.READY, DeliveryStatus.ASSIGNED, DeliveryStatus.PICKED_UP, DeliveryStatus.DELIVERED, DeliveryStatus.FAILED, DeliveryStatus.CANCELED] as const),
+    actorUserId: undefined,
+    note: undefined,
+  };
+}
+export function fakeDeliveryEventComplete() {
+  return {
+    id: faker.string.uuid(),
+    deliveryId: faker.string.uuid(),
+    status: faker.helpers.arrayElement([DeliveryStatus.QUEUED, DeliveryStatus.READY, DeliveryStatus.ASSIGNED, DeliveryStatus.PICKED_UP, DeliveryStatus.DELIVERED, DeliveryStatus.FAILED, DeliveryStatus.CANCELED] as const),
+    actorUserId: undefined,
+    note: undefined,
+    createdAt: new Date(),
+  };
+}
+export function fakeRiderPayment() {
+  return {
+    amount: faker.number.float(),
+    createdById: undefined,
+  };
+}
+export function fakeRiderPaymentComplete() {
+  return {
+    id: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    riderId: faker.string.uuid(),
+    amount: faker.number.float(),
+    paidAt: new Date(),
+    createdById: undefined,
+    createdAt: new Date(),
   };
 }

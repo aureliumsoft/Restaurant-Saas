@@ -1,7 +1,6 @@
 import { OrderSourceType } from '@prisma/client';
 import { z } from 'zod';
 
-import { validateBranchForRestaurant } from '@/lib/branch/branch-scope';
 import { buildKitchenTicketItemRows } from '@/lib/kitchen-ticket-items';
 import { db } from '@/lib/db';
 import { isPersonalizeModifierMenuItemId } from '@/lib/menu/personalize-modifiers';
@@ -29,6 +28,12 @@ import {
   RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
 } from '@/lib/restaurant-fulfillment-settings';
 import { resolveWebCustomerName } from '@/lib/web-customer';
+import {
+  CASH_ON_DELIVERY_METHOD,
+  createQueuedDelivery,
+  isCashOnDeliveryMethod,
+} from '@/lib/delivery/service';
+import { deliveryRadiusBlockMessage } from '@/lib/delivery/radius';
 import {
   consumeIngredientsForOrder,
   isMajorIngredientOutOfStockError,
@@ -76,6 +81,8 @@ const orderInfoSchema = z.object({
   addressName: optionalOrderString,
   customerPhone: optionalOrderString,
   restaurantSlug: optionalOrderString,
+  latitude: z.number().finite().optional().nullable(),
+  longitude: z.number().finite().optional().nullable(),
 });
 
 const orderScheduleSchema = z.object({
@@ -225,6 +232,7 @@ export async function createCustomerOrder(options: {
     where: { slug },
     select: {
       id: true,
+      riderPayPerKm: true,
       ...RESTAURANT_SERVICE_CHARGE_DB_SELECT,
       ...RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
     },
@@ -243,11 +251,34 @@ export async function createCustomerOrder(options: {
       error: 'Online ordering is currently disabled for this restaurant',
     };
   }
+  if (orderType === 'delivery') {
+    const { getRestaurantEntitlements, isPaidModule } = await import(
+      '@/lib/entitlements'
+    );
+    const entitlements = await getRestaurantEntitlements(restaurant.id);
+    if (isPaidModule(entitlements, 'delivery')) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Delivery is not included on your current plan.',
+      };
+    }
+  }
   if (orderType === 'delivery' && !fulfillmentSettings.deliveryEnabled) {
     return {
       ok: false,
       status: 403,
       error: 'Delivery is not available for this restaurant',
+    };
+  }
+  const cashOnDelivery =
+    orderType === 'delivery' &&
+    (origin === 'phone' || isCashOnDeliveryMethod(paymentMethod));
+  if (cashOnDelivery && !restaurant.codEnabled) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Cash on delivery is turned off',
     };
   }
 
@@ -301,15 +332,35 @@ export async function createCustomerOrder(options: {
   }
 
   const branchId = orderInfo.storeId?.trim() || null;
-  if (
-    !branchId ||
-    !(await validateBranchForRestaurant(branchId, restaurant.id))
-  ) {
+  const branch = branchId
+    ? await db.branch.findFirst({
+        where: { id: branchId, restaurantId: restaurant.id, isActive: true },
+        select: {
+          id: true,
+          latitude: true,
+          longitude: true,
+          deliveryRadiusKm: true,
+        },
+      })
+    : null;
+  if (!branch) {
     return {
       ok: false,
       status: 400,
       error: 'Invalid branch for this restaurant',
     };
+  }
+  if (orderType === 'delivery') {
+    const radiusError = deliveryRadiusBlockMessage({
+      radiusKm: branch.deliveryRadiusKm,
+      branchLat: branch.latitude,
+      branchLng: branch.longitude,
+      customerLat: orderInfo.latitude,
+      customerLng: orderInfo.longitude,
+    });
+    if (radiusError) {
+      return { ok: false, status: 400, error: radiusError };
+    }
   }
 
   const menuRows = await db.menuItem.findMany({
@@ -465,6 +516,32 @@ export async function createCustomerOrder(options: {
           throw new Error('Failed to create order after ticket retries');
         }
 
+        if (orderType === 'delivery') {
+          const addressLine = [
+            orderInfo.address?.trim(),
+            orderInfo.apartment?.trim(),
+            orderInfo.gateCode?.trim()
+              ? `Gate ${orderInfo.gateCode.trim()}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          await createQueuedDelivery(tx, {
+            orderId: order.id,
+            restaurantId: restaurant.id,
+            branchId: branch.id,
+            customerName,
+            customerPhone,
+            addressLine,
+            branchLat: branch.latitude,
+            branchLng: branch.longitude,
+            customerLat: orderInfo.latitude ?? null,
+            customerLng: orderInfo.longitude ?? null,
+            payPerKm: restaurant.riderPayPerKm,
+            cashDue: cashOnDelivery ? orderTotal : 0,
+          });
+        }
+
         await createOrderItemsWithModifiers(
           tx,
           order.id,
@@ -515,8 +592,10 @@ export async function createCustomerOrder(options: {
           data: {
             orderId: order.id,
             amount: orderTotal,
-            status: paymentStatus ?? 'completed',
-            method: paymentMethod?.trim() || 'Online checkout',
+            status: cashOnDelivery ? 'pending' : paymentStatus ?? 'completed',
+            method: cashOnDelivery
+              ? CASH_ON_DELIVERY_METHOD
+              : paymentMethod?.trim() || 'Online checkout',
             restaurantId: restaurant.id,
           },
         });

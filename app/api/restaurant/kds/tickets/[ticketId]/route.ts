@@ -1,10 +1,11 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { Prisma } from '@prisma/client';
+import { DeliveryStatus, Prisma } from '@prisma/client';
 
 import { db } from '@/lib/db';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
+import { orderStatusAfterKitchen } from '@/lib/delivery/service';
 import { resolveRouteParams } from '@/lib/resolve-route-id';
 
 const FINAL_TO_ORDER: Record<string, string> = {
@@ -47,6 +48,27 @@ export async function PATCH(
     }
     const orderId = rows[0].orderId;
 
+    if (status === 'canceled') {
+      const delivery = await db.delivery.findUnique({
+        where: { orderId },
+        select: { status: true },
+      });
+      if (
+        delivery?.status === DeliveryStatus.DELIVERED ||
+        delivery?.status === DeliveryStatus.FAILED
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              delivery.status === DeliveryStatus.DELIVERED
+                ? 'Order is already delivered'
+                : 'Order is already failed',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     await db.$transaction(async (tx) => {
       await tx.$executeRaw(
         Prisma.sql`
@@ -55,9 +77,15 @@ export async function PATCH(
           WHERE "id" = ${ticketId}
         `
       );
+      const orderStatus = await orderStatusAfterKitchen(
+        tx,
+        orderId,
+        status as 'completed' | 'canceled',
+        auth.userId
+      );
       await tx.order.update({
         where: { id: orderId },
-        data: { status: FINAL_TO_ORDER[status] },
+        data: { status: orderStatus },
       });
     });
 

@@ -4,6 +4,7 @@ import type { SubscriptionPlan } from '@prisma/client';
 export type ModuleKey =
   | 'dashboard'
   | 'pos'
+  | 'delivery'
   | 'kds'
   | 'orderDisplay'
   | 'categories'
@@ -27,6 +28,7 @@ export type ModuleKey =
 export const MODULE_KEYS: ModuleKey[] = [
   'dashboard',
   'pos',
+  'delivery',
   'kds',
   'orderDisplay',
   'categories',
@@ -84,6 +86,7 @@ export type Entitlements = {
 export const DASHBOARD_TO_MODULE: Record<string, ModuleKey> = {
   dashboard: 'dashboard',
   pos: 'pos',
+  delivery: 'delivery',
   kds: 'kds',
   'order-display': 'orderDisplay',
   categories: 'categories',

@@ -9,6 +9,7 @@ export type RestaurantFulfillmentSettings = {
   kdsEnabled: boolean;
   orderDisplayEnabled: boolean;
   onscreenKeyboardEnabled: boolean;
+  codEnabled: boolean;
 };
 
 /** Fields that existed before website/kiosk/kds/order-display flags. */
@@ -25,6 +26,7 @@ export const RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT = {
   kdsEnabled: true,
   orderDisplayEnabled: true,
   onscreenKeyboardEnabled: true,
+  codEnabled: true,
 } as const;
 
 export type RestaurantFulfillmentSettingsRow = {
@@ -36,6 +38,7 @@ export type RestaurantFulfillmentSettingsRow = {
   kdsEnabled: boolean;
   orderDisplayEnabled: boolean;
   onscreenKeyboardEnabled: boolean;
+  codEnabled: boolean;
 };
 
 export const DEFAULT_RESTAURANT_FULFILLMENT_SETTINGS: RestaurantFulfillmentSettings =
@@ -48,6 +51,7 @@ export const DEFAULT_RESTAURANT_FULFILLMENT_SETTINGS: RestaurantFulfillmentSetti
     kdsEnabled: true,
     orderDisplayEnabled: true,
     onscreenKeyboardEnabled: true,
+    codEnabled: false,
   };
 
 export function parseRestaurantFulfillmentSettings(
@@ -62,6 +66,7 @@ export function parseRestaurantFulfillmentSettings(
     kdsEnabled: row?.kdsEnabled !== false,
     orderDisplayEnabled: row?.orderDisplayEnabled !== false,
     onscreenKeyboardEnabled: row?.onscreenKeyboardEnabled !== false,
+    codEnabled: row?.codEnabled === true,
   };
 }
 
@@ -87,6 +92,7 @@ export function isPrismaFulfillmentSettingsFieldError(error: unknown): boolean {
     error.message.includes('kdsEnabled') ||
     error.message.includes('orderDisplayEnabled') ||
     error.message.includes('onscreenKeyboardEnabled') ||
+    error.message.includes('codEnabled') ||
     error.message.includes('Unknown field') ||
     error.message.includes('Unknown arg')
   );

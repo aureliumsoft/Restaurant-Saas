@@ -32,6 +32,12 @@ import {
   totalsMatch,
 } from '@/lib/restaurant-service-charge';
 import { resolveWebCustomerName } from '@/lib/web-customer';
+import {
+  CASH_ON_DELIVERY_METHOD,
+  createQueuedDelivery,
+  isCashOnDeliveryMethod,
+} from '@/lib/delivery/service';
+import { deliveryRadiusBlockMessage } from '@/lib/delivery/radius';
 
 const SELECTED_MINUTES_ONLINE = 30;
 
@@ -197,7 +203,12 @@ export async function POST(req: NextRequest) {
   const slug = restaurantSlug.trim();
   const restaurant = await db.restaurant.findUnique({
     where: { slug },
-    select: { id: true, ...RESTAURANT_SERVICE_CHARGE_DB_SELECT },
+    select: {
+      id: true,
+      codEnabled: true,
+      riderPayPerKm: true,
+      ...RESTAURANT_SERVICE_CHARGE_DB_SELECT,
+    },
   });
 
   if (!restaurant) {
@@ -255,32 +266,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid branch for this restaurant' }, { status: 400 });
   }
 
-  if (
-    orderType === 'delivery' &&
-    branch.deliveryRadiusKm != null &&
-    branch.latitude != null &&
-    branch.longitude != null
-  ) {
-    const custLat = orderInfo.latitude;
-    const custLon = orderInfo.longitude;
-    if (custLat == null || custLon == null) {
+  if (orderType === 'delivery') {
+    const { getRestaurantEntitlements, isPaidModule } = await import(
+      '@/lib/entitlements'
+    );
+    const entitlements = await getRestaurantEntitlements(restaurant.id);
+    if (isPaidModule(entitlements, 'delivery')) {
       return NextResponse.json(
-        { error: 'Please provide a valid delivery location on the map.' },
-        { status: 400 }
+        { error: 'Delivery is not included on your current plan.' },
+        { status: 403 }
       );
     }
-    const { computeHaversineDistanceKm } = await import('@/lib/geo/distance');
-    const dist = computeHaversineDistanceKm(
-      branch.latitude,
-      branch.longitude,
-      custLat,
-      custLon
+  }
+
+  const cashOnDelivery =
+    orderType === 'delivery' && isCashOnDeliveryMethod(paymentMethod);
+  if (cashOnDelivery && !restaurant.codEnabled) {
+    return NextResponse.json(
+      { error: 'Cash on delivery is turned off' },
+      { status: 403 }
     );
-    if (dist > branch.deliveryRadiusKm) {
-      return NextResponse.json(
-        { error: `Delivery address is outside the allowed radius (${branch.deliveryRadiusKm} km).` },
-        { status: 400 }
-      );
+  }
+
+  if (orderType === 'delivery') {
+    const radiusError = deliveryRadiusBlockMessage({
+      radiusKm: branch.deliveryRadiusKm,
+      branchLat: branch.latitude,
+      branchLng: branch.longitude,
+      customerLat: orderInfo.latitude,
+      customerLng: orderInfo.longitude,
+    });
+    if (radiusError) {
+      return NextResponse.json({ error: radiusError }, { status: 400 });
     }
   }
 
@@ -353,6 +370,30 @@ export async function POST(req: NextRequest) {
         throw new Error('Failed to create order after ticket retries');
       }
 
+      if (orderType === 'delivery') {
+        const addressLine = [
+          orderInfo.address?.trim(),
+          orderInfo.apartment?.trim(),
+          orderInfo.gateCode?.trim() ? `Gate ${orderInfo.gateCode.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        await createQueuedDelivery(tx, {
+          orderId: order.id,
+          restaurantId: restaurant.id,
+          branchId: branch.id,
+          customerName,
+          customerPhone,
+          addressLine,
+          branchLat: branch.latitude,
+          branchLng: branch.longitude,
+          customerLat: orderInfo.latitude ?? null,
+          customerLng: orderInfo.longitude ?? null,
+          payPerKm: restaurant.riderPayPerKm,
+          cashDue: cashOnDelivery ? computedTotal : 0,
+        });
+      }
+
       await createOrderItemsWithModifiers(
         tx,
         order.id,
@@ -402,7 +443,9 @@ export async function POST(req: NextRequest) {
           orderId: order.id,
           amount: computedTotal,
           status: 'pending',
-          method: paymentMethod?.trim() || 'Online checkout',
+          method: cashOnDelivery
+            ? CASH_ON_DELIVERY_METHOD
+            : paymentMethod?.trim() || 'Online checkout',
           restaurantId: restaurant.id,
         },
       });
