@@ -3578,6 +3578,7 @@ export default {
       language: 'Idioma',
       table: 'Mesa',
       takeaway: 'Para llevar',
+      dineIn: 'En el local',
       delivery: 'Entrega',
       showingOfflineCached:
         'Mostrando tickets de cocina sin conexión / en caché.',

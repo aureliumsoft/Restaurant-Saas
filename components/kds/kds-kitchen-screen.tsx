@@ -33,6 +33,7 @@ import {
 } from '@/lib/kitchen-handover-sticker-print';
 import {
   parseCutleryFromAddressSnapshot,
+  parseFulfillmentFromAddressSnapshot,
   parseNoteFromAddressSnapshot,
 } from '@/lib/order-fulfillment';
 import { useOwnerRestaurantRegional } from '@/hooks/use-restaurant-regional';
@@ -100,24 +101,44 @@ function getLocalizedName(val: string, lang: string) {
   return resolveBilingualText(val, normalizeUiLanguage(lang));
 }
 
-function getOrderMethodLabel(t: Ticket, tr: any) {
-  if (t.tableLabel) {
-    return `${tr('kds.table')} ${t.tableLabel}`;
+function getOrderMethodLabel(t: Ticket, tr: (key: string) => string) {
+  if (t.tableLabel?.trim()) {
+    return `${tr('kds.table')} ${t.tableLabel.trim()}`;
   }
 
-  const addr = (t.address || '').trim();
-  const addrLower = addr.toLowerCase().replace(/\s+/g, '');
+  const fulfillment = (
+    parseFulfillmentFromAddressSnapshot(t.address) ?? ''
+  ).toLowerCase();
+  const source = (t.sourceType || '').toUpperCase();
 
-  if (addrLower === 'takeaway' || t.sourceType === 'takeaway') {
+  if (
+    fulfillment.includes('take') ||
+    fulfillment.includes('pick') ||
+    source === 'TAKEAWAY'
+  ) {
     return tr('kds.takeaway');
   }
 
-  // If there's an address that isn't 'takeaway', it's a delivery
-  if (addr || t.sourceType === 'delivery') {
+  if (fulfillment.includes('dine') || fulfillment.includes('table')) {
+    return tr('kds.dineIn');
+  }
+
+  if (fulfillment.includes('delivery') || source === 'DELIVERY') {
     return tr('kds.delivery');
   }
 
-  // Default to Takeaway for POS, Kiosk, or QR Code orders without a table/address
+  // Kiosk / POS with no table and no delivery fulfillment → takeaway.
+  if (source === 'KIOSK' || source === 'POS' || source === 'OTHER') {
+    return tr('kds.takeaway');
+  }
+
+  // Online pick-up snapshots use "Pick-up"; delivery uses "Delivery".
+  // Any remaining non-empty street address without a fulfillment line is delivery.
+  const addr = (t.address || '').trim();
+  if (addr && !parseFulfillmentFromAddressSnapshot(t.address)) {
+    return tr('kds.delivery');
+  }
+
   return tr('kds.takeaway');
 }
 

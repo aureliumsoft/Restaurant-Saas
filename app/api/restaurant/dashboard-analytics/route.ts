@@ -182,10 +182,11 @@ export async function GET(_req: NextRequest) {
       db.menuItemOffer.count({
         where: { baseItem: { restaurantId } },
       }),
+      // Match KDS kitchen screen: only tickets currently in "making".
       db.kitchenTicket.count({
         where: {
           restaurantId,
-          status: { notIn: ['completed', 'canceled'] },
+          status: { equals: 'making', mode: 'insensitive' },
           ...(orderBranchFilter.branchId
             ? { order: { branchId: orderBranchFilter.branchId } }
             : {}),
@@ -194,7 +195,7 @@ export async function GET(_req: NextRequest) {
       db.kitchenTicket.count({
         where: {
           restaurantId,
-          status: { notIn: ['completed', 'canceled'] },
+          status: { equals: 'making', mode: 'insensitive' },
           order: {
             ...orderBranchFilter,
             sourceType: { in: [OrderSourceType.POS, OrderSourceType.KIOSK] },

@@ -3524,6 +3524,7 @@ export default {
       language: 'Language',
       table: 'Table',
       takeaway: 'Takeaway',
+      dineIn: 'Dine in',
       delivery: 'Delivery',
       showingOfflineCached: 'Showing offline / cached kitchen tickets.',
       errorLoadTickets: 'Could not load kitchen tickets.',
