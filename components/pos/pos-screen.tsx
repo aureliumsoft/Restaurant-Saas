@@ -133,6 +133,7 @@ import {
   usePosWorkingOrdersCount,
   revalidatePosWorkingOrders,
 } from '@/hooks/use-pos-working-orders';
+import { usePosOrderArrivalSound } from '@/hooks/use-pos-order-arrival-sound';
 import {
   useOpenTableCount,
   revalidateOpenTableOrders,
@@ -660,6 +661,7 @@ export function PosScreen({
   const completedOrdersCount = usePosCompletedOrdersCount(posBranchId);
   const openTableCount = useOpenTableCount(posBranchId);
   const workingOrdersCount = usePosWorkingOrdersCount(posBranchId);
+  usePosOrderArrivalSound(posBranchId);
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editingOrderUrlId, setEditingOrderUrlId] = useState<string | null>(

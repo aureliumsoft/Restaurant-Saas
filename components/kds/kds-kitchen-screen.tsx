@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
+import { useKdsOrderArrivalSound } from '@/hooks/use-kds-order-arrival-sound';
 import {
   RefreshCw,
   XCircle,
@@ -299,6 +300,9 @@ export function KdsKitchenScreen() {
   }, []);
 
   useRealtimeRefresh('realtime:kds.tickets', () => void load());
+
+  const ticketIds = useMemo(() => tickets.map((t) => t.id), [tickets]);
+  useKdsOrderArrivalSound(loading ? null : ticketIds, !loading);
 
   const sorted = useMemo(
     () =>
