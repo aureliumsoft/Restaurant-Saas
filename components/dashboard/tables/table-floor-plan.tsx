@@ -207,6 +207,12 @@ export function TableFloorPlan({
                       {t('dashboard.tables.floorOccupied')}
                     </span>
                   ) : null}
+                  {table.attention ? (
+                    <span
+                      className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-violet-400 ring-2 ring-white"
+                      title={t('dashboard.tables.floorAttention')}
+                    />
+                  ) : null}
                 </button>
               );
             }

@@ -1,4 +1,4 @@
-import { AttributeSelectionType, RecommendationSourceType, RecommendationMultipleMode, SubscriptionPlan, SubscriptionStatus, EmployeeInviteStatus, CatProduct, IngredientUnit, IngredientStockEntrySource, OrderSourceType, PosShiftStatus, CustomerPaymentProvider, DineInPaymentTiming, DiningTableShape, DiningTableStatus, CustomPlanRequestStatus, ExpenseType, DeliveryStatus } from '@prisma/client';
+import { AttributeSelectionType, RecommendationSourceType, RecommendationMultipleMode, SubscriptionPlan, SubscriptionStatus, EmployeeInviteStatus, CatProduct, IngredientUnit, IngredientStockEntrySource, OrderSourceType, PosShiftStatus, CustomerPaymentProvider, DineInPaymentTiming, DiningTableShape, DiningTableStatus, TableServiceRequestType, TableServiceRequestStatus, CustomPlanRequestStatus, ExpenseType, DeliveryStatus } from '@prisma/client';
 import { faker } from '@faker-js/faker';
 import Decimal from 'decimal.js';
 
@@ -280,6 +280,31 @@ export function fakeDiningTableComplete() {
     gridColSpan: 1,
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeTableServiceRequest() {
+  return {
+    branchId: undefined,
+    type: faker.helpers.arrayElement([TableServiceRequestType.SERVICE, TableServiceRequestType.BILL] as const),
+    message: undefined,
+    updatedAt: faker.date.anytime(),
+    resolvedAt: undefined,
+    resolvedByUserId: undefined,
+  };
+}
+export function fakeTableServiceRequestComplete() {
+  return {
+    id: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    branchId: undefined,
+    diningTableId: faker.string.uuid(),
+    type: faker.helpers.arrayElement([TableServiceRequestType.SERVICE, TableServiceRequestType.BILL] as const),
+    status: TableServiceRequestStatus.OPEN,
+    message: undefined,
+    createdAt: new Date(),
+    updatedAt: faker.date.anytime(),
+    resolvedAt: undefined,
+    resolvedByUserId: undefined,
   };
 }
 export function fakeBranch() {
@@ -1026,6 +1051,7 @@ export function fakeOrder() {
     address: undefined,
     customerComment: undefined,
     tableLabel: undefined,
+    servedAt: undefined,
     orderScheduleSlot: undefined,
     orderScheduleAt: undefined,
     updatedAt: faker.date.anytime(),
@@ -1053,6 +1079,7 @@ export function fakeOrderComplete() {
     customerComment: undefined,
     diningTableId: undefined,
     tableLabel: undefined,
+    servedAt: undefined,
     posShiftId: undefined,
     orderScheduleMode: 'asap',
     orderScheduleSlot: undefined,

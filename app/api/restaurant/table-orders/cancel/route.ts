@@ -8,6 +8,7 @@ import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
 import { cancelOpenDelivery } from '@/lib/delivery/service';
 import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
+import { openTableOrdersWhere } from '@/lib/table-open-orders';
 
 const bodySchema = z.object({
   orderIds: z.array(z.string().uuid()).min(1).max(50).optional(),
@@ -48,21 +49,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Match the same open-tab definition as the POS sheet (not only pending pay).
     const orders = await db.order.findMany({
       where: {
-        restaurantId: auth.restaurantId,
+        ...openTableOrdersWhere(auth.restaurantId, null),
         diningTableId: diningTableId
           ? diningTableId
           : { not: null },
         ...(orderIds?.length ? { id: { in: orderIds } } : {}),
-        status: {
-          notIn: ['canceled', 'cancelled', 'failed', 'cancel'],
-        },
-        payments: {
-          some: {
-            status: { equals: 'pending', mode: 'insensitive' },
-          },
-        },
       },
       select: { id: true, branchId: true, diningTableId: true },
     });

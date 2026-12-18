@@ -99,6 +99,10 @@ import { KioskQrSignInDialog } from '@/components/kiosk/kiosk-qr-sign-in-dialog'
 import { KioskIdleCountdown } from '@/components/kiosk/kiosk-idle-countdown';
 import { useKioskIdleHome } from '@/components/kiosk/use-kiosk-idle-home';
 import {
+  KioskTableHubGate,
+  type TableHubTab,
+} from '@/components/kiosk/kiosk-table-hub';
+import {
   clearKioskTableQrCookie,
   setKioskTableQrCookie,
 } from '@/lib/kiosk-qr-cookie';
@@ -688,6 +692,7 @@ export function KioskApp({
   const [diningTablesLoaded, setDiningTablesLoaded] = useState(false);
   const [isMobileScan, setIsMobileScan] = useState(false);
   const [fromTableQr, setFromTableQr] = useState(false);
+  const [tableHubTab, setTableHubTab] = useState<TableHubTab>('menu');
   const deepLinkAppliedRef = useRef(false);
 
   const [pendingFulfillment, setPendingFulfillment] = useState<
@@ -2229,6 +2234,24 @@ export function KioskApp({
           ) : null}
         </header>
 
+        <KioskTableHubGate
+          enabled={fromTableQr && Boolean(selectedTableId)}
+          slug={slug}
+          branchId={branchId}
+          tableId={selectedTableId}
+          tab={tableHubTab}
+          onTabChange={(next) => {
+            setTableHubTab(next);
+            if (next === 'menu' && (step === 'done' || step === 'mode')) {
+              setStep('menu');
+            }
+          }}
+          onOrderMore={() => {
+            setTableHubTab('menu');
+            setStep('menu');
+          }}
+        >
+
         {dialogOpen && customizeProduct ? (
           <KioskItemFlow
             key={customizeProduct.id}
@@ -3162,6 +3185,8 @@ export function KioskApp({
             </Button>
           </div>
         )}
+
+        </KioskTableHubGate>
 
         <Dialog
           open={fulfillmentChangeOpen}

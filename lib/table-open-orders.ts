@@ -4,6 +4,10 @@ import { OrderSourceType } from '@prisma/client';
 import { orderBranchWhere } from '@/lib/branch/branch-scope';
 import { db } from '@/lib/db';
 import { orderItemDisplayName } from '@/lib/orders/order-item-name';
+import {
+  tableOrderDisplayStatus,
+  type TableOrderDisplayStatus,
+} from '@/lib/table-guest-status';
 
 const CANCELED: string[] = [
   'canceled',
@@ -65,11 +69,22 @@ export type OpenTableOrderRow = {
   kitchenSent: boolean;
   /** Active kitchen ticket status when sent (making, ready, etc.). */
   kitchenStatus: string | null;
+  /** held | preparing | ready | served | canceled */
+  displayStatus: TableOrderDisplayStatus;
+  servedAt: string | null;
   customerName: string | null;
   paymentMethod: string | null;
   paymentStatus: string;
   itemCount: number;
   items: OpenTableOrderLine[];
+};
+
+export type OpenTableRequest = {
+  id: string;
+  type: 'SERVICE' | 'BILL';
+  status: string;
+  message: string | null;
+  createdAt: string;
 };
 
 export type OpenTableCard = {
@@ -81,6 +96,9 @@ export type OpenTableCard = {
   unpaidCount: number;
   kitchenPendingCount: number;
   kitchenSentCount: number;
+  hasServiceRequest: boolean;
+  hasBillRequest: boolean;
+  requests: OpenTableRequest[];
   sources: string[];
   orders: OpenTableOrderRow[];
 };
@@ -103,6 +121,7 @@ export async function loadOpenTableOrderCards(opts: {
       tableLabel: true,
       diningTableId: true,
       createdAt: true,
+      servedAt: true,
       customer: { select: { name: true } },
       items: {
         select: {
@@ -135,6 +154,7 @@ export async function loadOpenTableOrderCards(opts: {
     if (!o.diningTableId) continue;
     const activeTicket = o.kitchenTickets[0] ?? null;
     const kitchenSent = Boolean(activeTicket);
+    const kitchenStatus = activeTicket?.status ?? null;
     const row: OpenTableOrderRow = {
       id: o.id,
       shortOrderId: o.shortOrderId,
@@ -146,7 +166,14 @@ export async function loadOpenTableOrderCards(opts: {
       diningTableId: o.diningTableId,
       createdAt: o.createdAt.toISOString(),
       kitchenSent,
-      kitchenStatus: activeTicket?.status ?? null,
+      kitchenStatus,
+      displayStatus: tableOrderDisplayStatus({
+        orderStatus: o.status,
+        kitchenStatus,
+        kitchenSent,
+        servedAt: o.servedAt,
+      }),
+      servedAt: o.servedAt?.toISOString() ?? null,
       customerName: o.customer?.name ?? null,
       paymentMethod: o.payments[0]?.method ?? null,
       paymentStatus: o.payments[0]?.status ?? 'pending',
@@ -161,6 +188,41 @@ export async function loadOpenTableOrderCards(opts: {
     byTable.set(o.diningTableId, list);
   }
 
+  const tableIds = [...byTable.keys()];
+  const openRequests =
+    tableIds.length === 0
+      ? []
+      : await db.tableServiceRequest.findMany({
+          where: {
+            restaurantId: opts.restaurantId,
+            diningTableId: { in: tableIds },
+            status: { in: ['OPEN', 'ACKED'] },
+            ...orderBranchWhere(opts.branchId),
+          },
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            message: true,
+            diningTableId: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+
+  const requestsByTable = new Map<string, OpenTableRequest[]>();
+  for (const r of openRequests) {
+    const list = requestsByTable.get(r.diningTableId) ?? [];
+    list.push({
+      id: r.id,
+      type: r.type,
+      status: r.status,
+      message: r.message,
+      createdAt: r.createdAt.toISOString(),
+    });
+    requestsByTable.set(r.diningTableId, list);
+  }
+
   const cards: OpenTableCard[] = [];
   for (const [diningTableId, tableOrders] of byTable) {
     const tableLabel =
@@ -169,6 +231,7 @@ export async function loadOpenTableOrderCards(opts: {
     const sources = [
       ...new Set(tableOrders.map((o) => o.sourceType)),
     ];
+    const requests = requestsByTable.get(diningTableId) ?? [];
     cards.push({
       diningTableId,
       tableLabel,
@@ -181,6 +244,9 @@ export async function loadOpenTableOrderCards(opts: {
       ).length,
       kitchenPendingCount: tableOrders.filter((o) => !o.kitchenSent).length,
       kitchenSentCount: tableOrders.filter((o) => o.kitchenSent).length,
+      hasServiceRequest: requests.some((r) => r.type === 'SERVICE'),
+      hasBillRequest: requests.some((r) => r.type === 'BILL'),
+      requests,
       sources,
       orders: tableOrders,
     });

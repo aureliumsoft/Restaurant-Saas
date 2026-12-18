@@ -37,6 +37,9 @@ function rebuildCard(
     unpaidCount: unpaid.length,
     kitchenPendingCount: orders.filter((o) => !o.kitchenSent).length,
     kitchenSentCount: orders.filter((o) => o.kitchenSent).length,
+    hasServiceRequest: false,
+    hasBillRequest: false,
+    requests: [],
     sources: [...new Set(orders.map((o) => o.sourceType).filter(Boolean))],
     orders,
   };
@@ -127,6 +130,9 @@ export function useOpenTableOrders(branchId: string | null) {
   useRealtimeRefresh('refreshTableOrders', scheduleRefresh, {
     runOnMount: false,
   });
+  useRealtimeRefresh('refreshTableRequests', scheduleRefresh, {
+    runOnMount: false,
+  });
 
   const cards = data ?? [];
   const orderCount = cards.reduce((s, c) => s + c.orderCount, 0);
@@ -213,6 +219,7 @@ export function markOpenTableOrderKitchenSent(
                 kitchenSent: true,
                 kitchenStatus: 'making',
                 status: 'making',
+                displayStatus: 'preparing' as const,
               }
             : o
         );

@@ -2893,6 +2893,8 @@ export function PosScreen({
                 createdAt: new Date().toISOString(),
                 kitchenSent: false,
                 kitchenStatus: null as string | null,
+                displayStatus: 'held' as const,
+                servedAt: null as string | null,
                 customerName: nameTrim || null,
                 paymentMethod: null as string | null,
                 paymentStatus: 'pending',

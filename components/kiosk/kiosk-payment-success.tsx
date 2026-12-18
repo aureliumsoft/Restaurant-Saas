@@ -44,6 +44,7 @@ export function KioskPaymentSuccess({
   );
   const [paymentMethod, setPaymentMethod] = useState<string | null>(initialMethod ?? null);
   const [trackingId, setTrackingId] = useState<string | null>(orderId);
+  const [displayStatus, setDisplayStatus] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -83,7 +84,7 @@ export function KioskPaymentSuccess({
   useEffect(() => {
     if (!orderId) return;
     let cancelled = false;
-    (async () => {
+    const load = async () => {
       try {
         const res = await fetch(
           `/api/kiosk/order-tracking?orderId=${encodeURIComponent(orderId)}`
@@ -92,6 +93,7 @@ export function KioskPaymentSuccess({
           data?: {
             shortOrderId?: string;
             ticketNumber?: number | null;
+            displayStatus?: string | null;
             payment?: { status?: string; method?: string } | null;
           };
         };
@@ -99,6 +101,9 @@ export function KioskPaymentSuccess({
           setTrackingId(body.data.shortOrderId ?? orderId);
           if (body.data.ticketNumber != null) {
             setTicket(body.data.ticketNumber);
+          }
+          if (body.data.displayStatus) {
+            setDisplayStatus(body.data.displayStatus);
           }
           if (body.data.payment?.status) {
             setPaymentStatus(body.data.payment.status);
@@ -110,9 +115,12 @@ export function KioskPaymentSuccess({
       } catch {
         // ignore
       }
-    })();
+    };
+    void load();
+    const id = window.setInterval(() => void load(), 8000);
     return () => {
       cancelled = true;
+      window.clearInterval(id);
     };
   }, [orderId]);
 
@@ -228,6 +236,22 @@ export function KioskPaymentSuccess({
                     : t('paid')}
                 </span>
               </div>
+              {displayStatus ? (
+                <div className="mt-1 flex items-center gap-2">
+                  <strong>{t('orderStatusColon')}</strong>
+                  <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900">
+                    {displayStatus === 'preparing'
+                      ? t('kiosk.tableHub.statusPreparing')
+                      : displayStatus === 'ready'
+                        ? t('kiosk.tableHub.statusReady')
+                        : displayStatus === 'served'
+                          ? t('kiosk.tableHub.statusServed')
+                          : displayStatus === 'canceled'
+                            ? t('kiosk.tableHub.statusCanceled')
+                            : t('kiosk.tableHub.statusHeld')}
+                  </span>
+                </div>
+              ) : null}
               {isCashPending ? (
                 <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                   <p className="font-semibold">{t('cashPaymentRequired')}</p>

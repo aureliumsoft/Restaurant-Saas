@@ -56,6 +56,13 @@ export async function PATCH(
       });
       await cancelOpenDelivery(tx, order.id, auth.userId);
       await cancelOrderPayments(tx, order.id);
+      await tx.kitchenTicket.updateMany({
+        where: {
+          orderId: order.id,
+          status: { in: ['pending', 'making'] },
+        },
+        data: { status: 'canceled' },
+      });
       if (order.diningTableId) {
         await releaseDiningTableIfIdle(tx, order.diningTableId);
       }

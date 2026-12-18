@@ -114,6 +114,17 @@ export function TableFloorPickerDialog({
           data: ApiRow[];
           floor?: FloorSize;
         }>(withBranchQuery('/api/restaurant/tables', branchId, branchUrlId));
+        let attentionIds = new Set<string>();
+        try {
+          const reqRes = await axios.get<{
+            data: { diningTableId: string }[];
+          }>('/api/restaurant/table-orders/requests');
+          attentionIds = new Set(
+            (reqRes.data.data ?? []).map((r) => r.diningTableId)
+          );
+        } catch {
+          // optional badge — ignore if POS module blocked
+        }
         setFloor(tablesRes.data.floor ?? { ...DEFAULT_FLOOR_SIZE });
         setTables(
           (tablesRes.data.data ?? []).map((r, index) => ({
@@ -128,6 +139,7 @@ export function TableFloorPickerDialog({
             persisted: true,
             occupied:
               r.status === 'RESERVED' || Boolean(r.occupied),
+            attention: attentionIds.has(r.id),
           }))
         );
       }

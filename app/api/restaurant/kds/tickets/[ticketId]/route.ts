@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { DeliveryStatus, Prisma } from '@prisma/client';
 
 import { db } from '@/lib/db';
+import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
 import { orderStatusAfterKitchen } from '@/lib/delivery/service';
@@ -69,7 +70,7 @@ export async function PATCH(
       }
     }
 
-    await db.$transaction(async (tx) => {
+    const orderMeta = await db.$transaction(async (tx) => {
       await tx.$executeRaw(
         Prisma.sql`
           UPDATE "KitchenTicket"
@@ -83,19 +84,18 @@ export async function PATCH(
         status as 'completed' | 'canceled',
         auth.userId
       );
-      await tx.order.update({
+      const order = await tx.order.update({
         where: { id: orderId },
         data: { status: orderStatus },
+        select: { branchId: true, diningTableId: true },
       });
+      await releaseDiningTableIfIdle(tx, order.diningTableId);
+      return order;
     });
 
-    const order = await db.order.findUnique({
-      where: { id: orderId },
-      select: { branchId: true },
-    });
     publishOrderLifecycleUpdate({
       restaurantId: auth.restaurantId,
-      branchId: order?.branchId,
+      branchId: orderMeta.branchId,
     });
 
     return NextResponse.json({ ok: true }, { status: 200 });

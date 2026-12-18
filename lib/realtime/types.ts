@@ -8,6 +8,7 @@ export type RestaurantRealtimeEventType =
   | 'pos.completed_orders'
   | 'pos.working_orders'
   | 'pos.table_orders'
+  | 'pos.table_requests'
   | 'sales.orders'
   | 'dashboard.analytics'
   | 'config.branding'
@@ -36,6 +37,7 @@ export const REALTIME_CLIENT_CHANNELS: Record<
   'pos.completed_orders': 'refreshCompletedOrders',
   'pos.working_orders': 'refreshWorkingOrders',
   'pos.table_orders': 'refreshTableOrders',
+  'pos.table_requests': 'refreshTableRequests',
   'sales.orders': 'refreshSalesOrders',
   'dashboard.analytics': 'realtime:dashboard.analytics',
   'config.branding': 'fetchStoreData',

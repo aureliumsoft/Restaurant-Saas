@@ -12,6 +12,8 @@ export type FloorTable = {
   /** True when the table exists in DB (not a local draft id). */
   persisted: boolean;
   occupied?: boolean;
+  /** Guest service or bill request pending. */
+  attention?: boolean;
 };
 
 export type FloorSize = {

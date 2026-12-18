@@ -10,6 +10,7 @@ const ORDER_LIFECYCLE_TYPES: RestaurantRealtimeEventType[] = [
   'pos.completed_orders',
   'pos.working_orders',
   'pos.table_orders',
+  'pos.table_requests',
   'sales.orders',
   'dashboard.analytics',
   'inventory.stock',

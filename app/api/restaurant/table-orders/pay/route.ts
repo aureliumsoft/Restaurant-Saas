@@ -196,6 +196,19 @@ export async function POST(req: NextRequest) {
           status: 'completed',
         },
       });
+      await tx.tableServiceRequest.updateMany({
+        where: {
+          restaurantId: auth.restaurantId,
+          diningTableId,
+          type: 'BILL',
+          status: { in: ['OPEN', 'ACKED'] },
+        },
+        data: {
+          status: 'CLOSED',
+          resolvedAt: new Date(),
+          resolvedByUserId: auth.userId,
+        },
+      });
       await releaseDiningTableIfIdle(tx, diningTableId);
     });
 

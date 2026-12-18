@@ -5,6 +5,7 @@ import { OrderSourceType } from '@prisma/client';
 import { db } from '@/lib/db';
 import { orderItemDisplayName } from '@/lib/orders/order-item-name';
 import { resolveRouteId } from '@/lib/resolve-route-id';
+import { tableOrderDisplayStatus } from '@/lib/table-guest-status';
 
 export async function GET(req: NextRequest) {
   const orderId = resolveRouteId(req.nextUrl.searchParams.get('orderId'));
@@ -27,10 +28,18 @@ export async function GET(req: NextRequest) {
       discountAmount: true,
       address: true,
       tableLabel: true,
+      servedAt: true,
+      diningTableId: true,
       cutleryRequested: true,
       customerComment: true,
       diningTable: { select: { name: true } },
       branch: { select: { name: true } },
+      kitchenTickets: {
+        where: { status: { notIn: ['canceled', 'cancelled'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { status: true, updatedAt: true },
+      },
       createdAt: true,
       updatedAt: true,
       customer: {
@@ -66,12 +75,25 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Order not found' }, { status: 404 });
   }
 
+  const kitchenSent = order.kitchenTickets.length > 0;
+  const kitchenStatus = order.kitchenTickets[0]?.status ?? null;
+  const displayStatus = tableOrderDisplayStatus({
+    orderStatus: order.status,
+    kitchenStatus,
+    kitchenSent,
+    servedAt: order.servedAt,
+  });
+
   return NextResponse.json({
     data: {
       id: order.id,
       shortOrderId: order.shortOrderId,
       ticketNumber: order.ticketNumber,
       status: order.status,
+      displayStatus,
+      kitchenStatus,
+      servedAt: order.servedAt?.toISOString() ?? null,
+      diningTableId: order.diningTableId,
       total: order.total,
       taxAmount: order.taxAmount,
       discountAmount: order.discountAmount,

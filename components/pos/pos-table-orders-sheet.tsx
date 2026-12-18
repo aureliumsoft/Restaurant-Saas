@@ -76,29 +76,47 @@ function kitchenTone(order: OpenTableOrderRow, t: TFunction): {
   label: string;
   className: string;
 } {
-  if (!order.kitchenSent) {
-    return {
-      label: t('pos.sheets.tableOrders.held'),
-      className: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
-    };
+  const display =
+    order.displayStatus ??
+    (order.kitchenSent
+      ? String(order.kitchenStatus ?? 'making').toLowerCase() === 'completed' ||
+        String(order.kitchenStatus ?? '').toLowerCase() === 'ready'
+        ? 'ready'
+        : 'preparing'
+      : 'held');
+
+  switch (display) {
+    case 'held':
+      return {
+        label: t('pos.sheets.tableOrders.held'),
+        className: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+      };
+    case 'preparing':
+      return {
+        label: t('pos.sheets.tableOrders.kitchen'),
+        className: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
+      };
+    case 'ready':
+      return {
+        label: t('pos.sheets.tableOrders.ready'),
+        className: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
+      };
+    case 'served':
+      return {
+        label: t('pos.sheets.tableOrders.served'),
+        className: 'bg-muted text-muted-foreground',
+      };
+    case 'canceled':
+      return {
+        label: t('pos.sheets.tableOrders.canceled'),
+        className: 'bg-destructive/10 text-destructive',
+      };
+    default:
+      return {
+        label: t('pos.sheets.tableOrders.kitchen'),
+        className: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
+      };
   }
-  const s = String(order.kitchenStatus ?? 'making').toLowerCase();
-  if (s === 'ready') {
-    return {
-      label: t('pos.sheets.tableOrders.ready'),
-      className: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
-    };
-  }
-  if (s === 'completed' || s === 'done' || s === 'served') {
-    return {
-      label: t('pos.sheets.tableOrders.done'),
-      className: 'bg-muted text-muted-foreground',
-    };
-  }
-  return {
-    label: t('pos.sheets.tableOrders.kitchen'),
-    className: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
-  };
 }
 
 function isUnpaid(order: OpenTableOrderRow): boolean {
@@ -151,7 +169,7 @@ export function PosTableOrdersSheet({
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [payCard, setPayCard] = useState<OpenTableCard | null>(null);
-  const [payMethod, setPayMethod] = useState<'cash' | 'card'>('cash');
+  const [payMethod, setPayMethod] = useState<'cash' | 'card' | 'bank'>('cash');
   const [paidInput, setPaidInput] = useState('');
   const [paidKeyboardOpen, setPaidKeyboardOpen] = useState(false);
 
@@ -205,6 +223,48 @@ export function PosTableOrdersSheet({
       eventBus.emit('refreshTableOrders');
       onOrdersChanged?.();
     }, 0);
+  };
+
+  const markOrderServed = async (order: OpenTableOrderRow) => {
+    setBusyOrderId(order.id);
+    try {
+      await axios.post('/api/restaurant/table-orders/mark-served', {
+        orderId: order.id,
+      });
+      toast.success(t('pos.toasts.orderMarkedServed'));
+      notifyChanged(order.diningTableId);
+      void refresh();
+    } catch (e) {
+      toast.error(apiErrorMessage(e, t('pos.toasts.markServedFailed')));
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const resolveTableRequests = async (
+    card: OpenTableCard,
+    status: 'ACKED' | 'CLOSED'
+  ) => {
+    if (!card.requests?.length) return;
+    setBusyOrderId(card.diningTableId);
+    try {
+      for (const req of card.requests) {
+        await axios.patch('/api/restaurant/table-orders/requests', {
+          requestId: req.id,
+          status,
+        });
+      }
+      toast.success(
+        status === 'CLOSED'
+          ? t('pos.toasts.requestsClosed')
+          : t('pos.toasts.requestsAcked')
+      );
+      void refresh();
+    } catch (e) {
+      toast.error(apiErrorMessage(e, t('pos.toasts.requestsUpdateFailed')));
+    } finally {
+      setBusyOrderId(null);
+    }
   };
 
   const cancelOrderLabel = (order: OpenTableOrderRow) =>
@@ -473,10 +533,12 @@ export function PosTableOrdersSheet({
       return;
     }
     const paid =
-      payMethod === 'card' ? payCard.totalDue : Number(paidInput);
+      payMethod === 'card' || payMethod === 'bank'
+        ? payCard.totalDue
+        : Number(paidInput);
     if (!Number.isFinite(paid) || paid < payCard.totalDue) {
       toast.warn(
-        payMethod === 'card'
+        payMethod === 'card' || payMethod === 'bank'
           ? t('pos.toasts.cardPaymentMustCoverTotal')
           : t('pos.toasts.paidAmountAtLeastTableTotal')
       );
@@ -503,7 +565,12 @@ export function PosTableOrdersSheet({
       }>('/api/restaurant/table-orders/pay', {
         diningTableId: tableId,
         paid,
-        method: payMethod === 'card' ? 'Card' : 'Cash',
+        method:
+          payMethod === 'card'
+            ? 'Card'
+            : payMethod === 'bank'
+              ? 'Bank transfer'
+              : 'Cash',
         orderIds: unpaidIds,
       });
       const change = res.data.data?.change ?? payChange;
@@ -516,8 +583,20 @@ export function PosTableOrdersSheet({
       cardPayment.resetCardPayment();
       toast.success(
         payMethod === 'card'
-          ? t('pos.toasts.tablePaidByCard', { table: payCard.tableLabel, count: ticketCount })
-          : t('pos.toasts.tablePaidChange', { table: payCard.tableLabel, count: ticketCount, change: formatMoney(change) })
+          ? t('pos.toasts.tablePaidByCard', {
+              table: payCard.tableLabel,
+              count: ticketCount,
+            })
+          : payMethod === 'bank'
+            ? t('pos.toasts.tablePaidByBank', {
+                table: payCard.tableLabel,
+                count: ticketCount,
+              })
+            : t('pos.toasts.tablePaidChange', {
+                table: payCard.tableLabel,
+                count: ticketCount,
+                change: formatMoney(change),
+              })
       );
       notifyChanged(tableId, tableCleared);
     } catch (error) {
@@ -614,6 +693,18 @@ export function PosTableOrdersSheet({
                                 className="bg-amber-500/15 text-amber-800 dark:text-amber-300"
                               />
                             ) : null}
+                            {card.hasServiceRequest ? (
+                              <StatusChip
+                                label={t('pos.sheets.tableOrders.serviceRequest')}
+                                className="bg-violet-500/15 text-violet-800 dark:text-violet-300"
+                              />
+                            ) : null}
+                            {card.hasBillRequest ? (
+                              <StatusChip
+                                label={t('pos.sheets.tableOrders.billRequest')}
+                                className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
+                              />
+                            ) : null}
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
@@ -694,6 +785,19 @@ export function PosTableOrdersSheet({
                                 </button>
 
                                 <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                                  {order.displayStatus === 'ready' ? (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-8 w-8 rounded-lg text-emerald-700 hover:bg-emerald-500/10"
+                                      title={t('pos.sheets.tableOrders.markServed')}
+                                      disabled={anyBusy || orderBusy}
+                                      onClick={() => void markOrderServed(order)}
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                    </Button>
+                                  ) : null}
                                   <Button
                                     type="button"
                                     size="icon"
@@ -741,7 +845,33 @@ export function PosTableOrdersSheet({
                         })}
                       </ul>
 
-                      <div className="border-t border-border/40 px-3 py-2.5">
+                      <div className="border-t border-border/40 px-3 py-2.5 space-y-2">
+                        {card.requests && card.requests.length > 0 ? (
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-9 flex-1 rounded-xl text-xs"
+                              disabled={anyBusy}
+                              onClick={() =>
+                                void resolveTableRequests(card, 'ACKED')
+                              }
+                            >
+                              {t('pos.sheets.tableOrders.ackRequests')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="h-9 flex-1 rounded-xl text-xs"
+                              disabled={anyBusy}
+                              onClick={() =>
+                                void resolveTableRequests(card, 'CLOSED')
+                              }
+                            >
+                              {t('pos.sheets.tableOrders.closeRequests')}
+                            </Button>
+                          </div>
+                        ) : null}
                         {card.kitchenPendingCount > 0 ? (
                           <div className="space-y-1.5">
                             {card.totalDue > 0 ? (
@@ -975,13 +1105,7 @@ export function PosTableOrdersSheet({
                 <label className="text-xs text-muted-foreground">
                   {t('pos.dialogs.payTable.paymentMethod')}
                 </label>
-                <div
-                  className={
-                    fulfillmentSettings.cardPaymentsEnabled
-                      ? 'grid grid-cols-2 gap-2'
-                      : 'grid grid-cols-1 gap-2'
-                  }
-                >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <Button
                     type="button"
                     variant={payMethod === 'cash' ? 'default' : 'outline'}
@@ -996,23 +1120,47 @@ export function PosTableOrdersSheet({
                     {t('pos.cash')}
                   </Button>
                   {fulfillmentSettings.cardPaymentsEnabled ? (
+                    <Button
+                      type="button"
+                      variant={payMethod === 'card' ? 'default' : 'outline'}
+                      className="h-10 justify-start gap-2"
+                      disabled={paying}
+                      onClick={() => {
+                        setPayMethod('card');
+                        setPaidInput(payCard.totalDue.toFixed(2));
+                        setPaidKeyboardOpen(false);
+                      }}
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      {t('pos.card')}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
-                    variant={payMethod === 'card' ? 'default' : 'outline'}
+                    variant={payMethod === 'bank' ? 'default' : 'outline'}
                     className="h-10 justify-start gap-2"
                     disabled={paying}
                     onClick={() => {
-                      setPayMethod('card');
+                      setPayMethod('bank');
                       setPaidInput(payCard.totalDue.toFixed(2));
                       setPaidKeyboardOpen(false);
                     }}
                   >
-                    <CreditCard className="h-4 w-4" />
-                    {t('pos.card')}
+                    <Check className="h-4 w-4" />
+                    {t('pos.bankTransfer')}
                   </Button>
-                  ) : null}
                 </div>
               </div>
+              {payMethod === 'bank' ? (
+                <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200">
+                  <p className="font-semibold">
+                    {t('pos.dialogs.payTable.bankVerifyTitle')}
+                  </p>
+                  <p className="mt-0.5 opacity-90">
+                    {t('pos.dialogs.payTable.bankVerifyHint')}
+                  </p>
+                </div>
+              ) : null}
               {payMethod === 'cash' ? (
                 <>
                   <div className="space-y-1">

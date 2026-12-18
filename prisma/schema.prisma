@@ -237,6 +237,7 @@ model Restaurant {
   riders                 Rider[]
   deliveries             Delivery[]
   riderPayments          RiderPayment[]
+  tableServiceRequests   TableServiceRequest[]
 }
 
 /// Anonymous daily unique visitor for public view-menu / QR scans (Free dashboard).
@@ -282,6 +283,17 @@ enum DiningTableShape {
 enum DiningTableStatus {
   AVAILABLE
   RESERVED
+}
+
+enum TableServiceRequestType {
+  SERVICE
+  BILL
+}
+
+enum TableServiceRequestStatus {
+  OPEN
+  ACKED
+  CLOSED
 }
 
 /// Restaurant-owned PayPal REST API credentials for customer order payments.
@@ -399,14 +411,37 @@ model DiningTable {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  branch     Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  orders     Order[]
+  restaurant      Restaurant            @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  branch          Branch?               @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  orders          Order[]
+  serviceRequests TableServiceRequest[]
 
   @@unique([restaurantId, branchId, name])
   @@index([restaurantId])
   @@index([branchId])
   @@index([status])
+}
+
+/// Guest → staff call from a table (waiter needed, bill request).
+model TableServiceRequest {
+  id                String                    @id @default(uuid())
+  restaurantId      String
+  branchId          String?
+  diningTableId     String
+  type              TableServiceRequestType
+  status            TableServiceRequestStatus @default(OPEN)
+  message           String?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  resolvedAt        DateTime?
+  resolvedByUserId  String?
+
+  restaurant  Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  diningTable DiningTable @relation(fields: [diningTableId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, status])
+  @@index([diningTableId, status])
+  @@index([restaurantId, branchId, status])
 }
 
 model Branch {
@@ -1199,6 +1234,8 @@ model Order {
   diningTableId  String?
   /// Snapshot of table name at checkout (kept if the table row is removed).
   tableLabel     String?
+  /// Staff marked food as served to the guest (after kitchen ready).
+  servedAt       DateTime?
   /// POS register shift this order belongs to.
   posShiftId     String?
   orderScheduleMode String? @default("asap")
