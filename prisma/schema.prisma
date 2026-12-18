@@ -225,10 +225,16 @@ model Restaurant {
   variationDefinitions RestaurantVariation[]
   paypalIntegration    RestaurantPayPalIntegration?
   customerPaymentProvider CustomerPaymentProvider @default(NONE)
+  /// Checkout can offer several of these at once. The enum above stays in sync for older readers.
+  paypalPaymentsEnabled  Boolean @default(false)
+  stripePaymentsEnabled  Boolean @default(false)
+  walletPaymentsEnabled  Boolean @default(false)
+  bizumPaymentsEnabled   Boolean @default(false)
   paypalCredentials      RestaurantPayPalCredentials?
   stripeCredentials      RestaurantStripeCredentials?
   jazzCashCredentials    RestaurantJazzCashCredentials?
   easypaisaCredentials   RestaurantEasypaisaCredentials?
+  bizumCredentials       RestaurantBizumCredentials?
   posShifts              PosShift[]
   ingredients            Ingredient[]
   ingredientStockEntries IngredientStockEntry[]
@@ -347,6 +353,25 @@ model RestaurantJazzCashCredentials {
   mode             String   @default("sandbox")
   isVerified       Boolean  @default(false)
   lastVerifiedAt   DateTime?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Bank Bizum Comercio credentials. Spanish banks issue these as a Redsys virtual POS.
+model RestaurantBizumCredentials {
+  id             String   @id @default(uuid())
+  restaurantId   String   @unique
+  /// FUC / código de comercio.
+  merchantCode   String
+  /// Virtual POS terminal (1–3 digits).
+  terminal       String
+  secretKeyEnc   String
+  mode           String   @default("test")
+  isVerified     Boolean  @default(false)
+  lastVerifiedAt DateTime?
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 

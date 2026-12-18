@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { signOrderIntentFulfillment } from '@/lib/internal-order-fulfillment';
 import { claimPlatformOrderIntent } from '@/lib/order-intent-claim';
 import {
   createCustomerOrder,
@@ -22,9 +23,9 @@ export type WalletOrderIntentResult = {
   ticketNumber?: number | null;
 };
 
-async function fulfillWalletOrderIntent(params: {
+export async function fulfillWalletOrderIntent(params: {
   intentKey: string;
-  paymentMethod: 'JazzCash' | 'Easypaisa';
+  paymentMethod: 'JazzCash' | 'Easypaisa' | 'Bizum';
   providerTxnId: string;
   baseUrl: string;
 }): Promise<WalletOrderIntentResult> {
@@ -115,9 +116,20 @@ async function fulfillWalletOrderIntent(params: {
     };
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-idempotency-key': params.intentKey.slice(0, 80),
+  };
+  try {
+    headers['x-foodluk-intent-key'] = params.intentKey;
+    headers['x-foodluk-intent-sig'] = signOrderIntentFulfillment(params.intentKey);
+  } catch (e) {
+    console.error('Paid order fulfillment could not be signed:', e);
+  }
+
   const res = await fetch(`${params.baseUrl}${parsed.endpoint}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       ...(typeof parsed.payload === 'object' && parsed.payload !== null
         ? parsed.payload

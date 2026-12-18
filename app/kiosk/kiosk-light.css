@@ -432,6 +432,10 @@
   gap: 16px;
 }
 
+.kiosk-pay-choices.has-bizum {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
 .kiosk-pay-choice {
   display: flex;
   min-height: 0;
@@ -455,12 +459,21 @@
   border-color: #93c5fd;
 }
 
+.kiosk-pay-choice.is-bizum {
+  background: #ecfbff;
+  border-color: #67e8f9;
+}
+
 .kiosk-pay-choice.is-selected.is-cash {
   border-color: #d97706;
 }
 
 .kiosk-pay-choice.is-selected.is-card {
   border-color: #3b82f6;
+}
+
+.kiosk-pay-choice.is-selected.is-bizum {
+  border-color: #0891b2;
 }
 
 .kiosk-pay-choice:active {

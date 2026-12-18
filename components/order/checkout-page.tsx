@@ -19,6 +19,7 @@ import { WebAppRestaurantTitle } from '@/components/customer-app/web-app-restaur
 import { PayPalCheckoutButtons } from '@/components/payments/paypal-checkout-buttons';
 import { StripeCheckoutButton } from '@/components/payments/stripe-checkout-button';
 import { JazzCashCheckoutButton } from '@/components/payments/jazzcash-checkout-button';
+import { BizumCheckoutButton } from '@/components/payments/bizum-checkout-button';
 import { EasypaisaCheckoutButton } from '@/components/payments/easypaisa-checkout-button';
 import { CutleryOption } from '@/components/order/cutlery-option';
 import { OrderPreferencesSummary } from '@/components/order/order-preferences-summary';
@@ -208,10 +209,13 @@ export default function CheckoutPageClient({
     provider: 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
     ready: boolean;
     currencyCode?: string;
+    paypal?: { clientId: string };
+    stripe?: { publishableKey: string };
     wallets?: {
       jazzcash?: { ready: true };
       easypaisa?: { ready: true };
     };
+    bizum?: { ready: true };
     codEnabled?: boolean;
   } | null>(null);
   const [paymentConfigLoading, setPaymentConfigLoading] = useState(true);
@@ -337,10 +341,14 @@ export default function CheckoutPageClient({
             provider?: 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
             ready?: boolean;
             currencyCode?: string;
+            paypal?: { clientId?: string };
+            stripe?: { publishableKey?: string };
             wallets?: {
               jazzcash?: { ready: true };
               easypaisa?: { ready: true };
             };
+            bizum?: { ready?: boolean };
+            codEnabled?: boolean;
           };
         };
         if (!cancelled) {
@@ -350,7 +358,15 @@ export default function CheckoutPageClient({
                   provider: body.data.provider ?? 'NONE',
                   ready: body.data.ready === true,
                   currencyCode: body.data.currencyCode,
+                  paypal: body.data.paypal?.clientId
+                    ? { clientId: body.data.paypal.clientId }
+                    : undefined,
+                  stripe: body.data.stripe?.publishableKey
+                    ? { publishableKey: body.data.stripe.publishableKey }
+                    : undefined,
                   wallets: body.data.wallets,
+                  bizum: body.data.bizum?.ready ? { ready: true } : undefined,
+                  codEnabled: body.data.codEnabled === true,
                 }
               : { provider: 'NONE', ready: false }
           );
@@ -489,7 +505,7 @@ export default function CheckoutPageClient({
   };
 
   const buildPaidOrderPayload = (
-    paymentMethod: 'PayPal' | 'Stripe' | 'JazzCash' | 'Easypaisa'
+    paymentMethod: 'PayPal' | 'Stripe' | 'JazzCash' | 'Easypaisa' | 'Bizum'
   ) => {
     const slug = effectiveSlug.trim();
     if (!slug) return null;
@@ -847,8 +863,8 @@ export default function CheckoutPageClient({
                       <div className="flex items-center justify-center py-4">
                         <Loader2 className="h-5 w-5 animate-spin text-primary" />
                       </div>
-                    ) : paymentConfig?.ready &&
-                      paymentConfig.provider === 'PAYPAL' ? (
+                    ) : null}
+                    {paymentConfig?.paypal ? (
                       <PayPalCheckoutButtons
                         amount={grandTotal}
                         currency={paymentConfig.currencyCode ?? regional.currencyCode}
@@ -893,8 +909,8 @@ export default function CheckoutPageClient({
                         onError={(msg) => toast.error(msg)}
                         onCancel={() => toast.info(t('paymentCancelled'))}
                       />
-                    ) : paymentConfig?.ready &&
-                      paymentConfig.provider === 'STRIPE' ? (
+                    ) : null}
+                    {paymentConfig?.stripe ? (
                       <StripeCheckoutButton
                         amount={grandTotal}
                         currency={paymentConfig.currencyCode ?? regional.currencyCode}
@@ -923,10 +939,9 @@ export default function CheckoutPageClient({
                         onProcessingChange={setSubmitting}
                         onError={(msg) => toast.error(msg)}
                       />
-                    ) : paymentConfig?.ready &&
-                      paymentConfig.provider === 'WALLETS' &&
-                      (paymentConfig.wallets?.jazzcash?.ready ||
-                        paymentConfig.wallets?.easypaisa?.ready) ? (
+                    ) : null}
+                    {paymentConfig?.wallets?.jazzcash?.ready ||
+                    paymentConfig?.wallets?.easypaisa?.ready ? (
                       <div className="flex flex-col gap-2">
                         {paymentConfig.wallets?.jazzcash?.ready ? (
                           <JazzCashCheckoutButton
@@ -999,7 +1014,45 @@ export default function CheckoutPageClient({
                           />
                         ) : null}
                       </div>
-                    ) : orderType === 'delivery' && paymentConfig?.codEnabled ? null : (
+                    ) : null}
+                    {paymentConfig?.bizum?.ready ? (
+                      <BizumCheckoutButton
+                        amount={grandTotal}
+                        currency="EUR"
+                        restaurantSlug={effectiveSlug}
+                        title={`Website order (${
+                          orderType === 'delivery' ? t('delivery') : t('orderPickUpLabel')
+                        })`}
+                        source="online"
+                        endpoint="/api/customer/orders"
+                        payload={buildPaidOrderPayload('Bizum')}
+                        metadata={{
+                          source: 'online',
+                          restaurantSlug: effectiveSlug,
+                          orderType,
+                        }}
+                        successPath={`/order/${orderType}/${encodeURIComponent(
+                          orderId
+                        )}/success?restaurantSlug=${encodeURIComponent(
+                          effectiveSlug
+                        )}`}
+                        cancelPath={orderPathWithQuery(
+                          `/order/${orderType}/${encodeURIComponent(orderId)}`,
+                          orderInfo
+                        )}
+                        disabled={submitting || serviceChargeBlocked}
+                        onProcessingChange={setSubmitting}
+                        onError={(msg) => toast.error(msg)}
+                      />
+                    ) : null}
+                    {!paymentConfigLoading &&
+                    !serviceChargeLoading &&
+                    !paymentConfig?.paypal &&
+                    !paymentConfig?.stripe &&
+                    !paymentConfig?.wallets?.jazzcash?.ready &&
+                    !paymentConfig?.wallets?.easypaisa?.ready &&
+                    !paymentConfig?.bizum?.ready &&
+                    !(orderType === 'delivery' && paymentConfig?.codEnabled) ? (
                       <div className="space-y-2">
                         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                           {t('websitePaymentsNotConfigured')}
@@ -1015,7 +1068,7 @@ export default function CheckoutPageClient({
                           {t('menuTryAgain')}
                         </Button>
                       </div>
-                    )}
+                    ) : null}
                     </div>
                   ) : (
                     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

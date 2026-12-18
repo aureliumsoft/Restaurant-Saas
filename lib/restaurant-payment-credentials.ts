@@ -35,10 +35,26 @@ import {
   toRestaurantStripeRuntimeConfig,
   type RestaurantStripeRuntimeConfig,
 } from '@/lib/restaurant-stripe-client';
+import {
+  isBizumMarket,
+  normalizeBizumMode,
+  padBizumMerchantCode,
+  padBizumTerminal,
+  type RestaurantBizumRuntimeConfig,
+} from '@/lib/restaurant-bizum-client';
+
+export type EnabledPaymentMethods = {
+  paypal: boolean;
+  stripe: boolean;
+  wallets: boolean;
+  bizum: boolean;
+};
 
 export type RestaurantPaymentProviderDto = {
   restaurantId: string;
   provider: CustomerPaymentProvider;
+  enabled: EnabledPaymentMethods;
+  bizumMarket: boolean;
   paymentTerminalIp: string | null;
   paypal: {
     configured: boolean;
@@ -84,6 +100,16 @@ export type RestaurantPaymentProviderDto = {
     mode: string | null;
     lastVerifiedAt: string | null;
   };
+  bizum: {
+    configured: boolean;
+    verified: boolean;
+    merchantCode: string | null;
+    merchantCodeMasked: string | null;
+    terminal: string | null;
+    hasSecretKey: boolean;
+    mode: string | null;
+    lastVerifiedAt: string | null;
+  };
 };
 
 export type PublicRestaurantPaymentConfig = {
@@ -106,6 +132,7 @@ export type PublicRestaurantPaymentConfig = {
     jazzcash?: { ready: true };
     easypaisa?: { ready: true };
   };
+  bizum?: { ready: true };
   codEnabled: boolean;
 };
 
@@ -233,6 +260,35 @@ function easypaisaDto(
   };
 }
 
+function bizumDto(
+  row: Awaited<
+    ReturnType<typeof db.restaurantBizumCredentials.findUnique>
+  > | null
+) {
+  if (!row) {
+    return {
+      configured: false,
+      verified: false,
+      merchantCode: null,
+      merchantCodeMasked: null,
+      terminal: null,
+      hasSecretKey: false,
+      mode: null,
+      lastVerifiedAt: null,
+    };
+  }
+  return {
+    configured: true,
+    verified: row.isVerified,
+    merchantCode: row.merchantCode,
+    merchantCodeMasked: maskSecret(row.merchantCode),
+    terminal: row.terminal,
+    hasSecretKey: Boolean(row.secretKeyEnc),
+    mode: row.mode,
+    lastVerifiedAt: row.lastVerifiedAt?.toISOString() ?? null,
+  };
+}
+
 export function isRestaurantPayPalCredentialsReady(
   row: { clientId: string; clientSecretEnc: string; isVerified: boolean } | null
 ): boolean {
@@ -275,6 +331,58 @@ export function isRestaurantEasypaisaCredentialsReady(
   return Boolean(row?.storeId && row.hashKeyEnc && row.isVerified);
 }
 
+export function isRestaurantBizumCredentialsReady(
+  row: {
+    merchantCode: string;
+    terminal: string;
+    secretKeyEnc: string;
+    isVerified: boolean;
+  } | null
+): boolean {
+  return Boolean(
+    row?.merchantCode && row.terminal && row.secretKeyEnc && row.isVerified
+  );
+}
+
+function legacyProviderFromFlags(
+  flags: Pick<EnabledPaymentMethods, 'paypal' | 'stripe' | 'wallets'>,
+  current: CustomerPaymentProvider
+): CustomerPaymentProvider {
+  const active: CustomerPaymentProvider[] = [];
+  if (flags.paypal) active.push(CustomerPaymentProvider.PAYPAL);
+  if (flags.stripe) active.push(CustomerPaymentProvider.STRIPE);
+  if (flags.wallets) active.push(CustomerPaymentProvider.WALLETS);
+  if (active.length === 0) return CustomerPaymentProvider.NONE;
+  if (active.includes(current)) return current;
+  return active[0];
+}
+
+async function syncLegacyPaymentProvider(restaurantId: string) {
+  const row = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: {
+      customerPaymentProvider: true,
+      paypalPaymentsEnabled: true,
+      stripePaymentsEnabled: true,
+      walletPaymentsEnabled: true,
+    },
+  });
+  if (!row) return;
+  const next = legacyProviderFromFlags(
+    {
+      paypal: row.paypalPaymentsEnabled,
+      stripe: row.stripePaymentsEnabled,
+      wallets: row.walletPaymentsEnabled,
+    },
+    row.customerPaymentProvider
+  );
+  if (next === row.customerPaymentProvider) return;
+  await db.restaurant.update({
+    where: { id: restaurantId },
+    data: { customerPaymentProvider: next },
+  });
+}
+
 export async function getRestaurantPaymentProviderDto(
   restaurantId: string
 ): Promise<RestaurantPaymentProviderDto> {
@@ -282,24 +390,39 @@ export async function getRestaurantPaymentProviderDto(
     where: { id: restaurantId },
     select: {
       customerPaymentProvider: true,
+      paypalPaymentsEnabled: true,
+      stripePaymentsEnabled: true,
+      walletPaymentsEnabled: true,
+      bizumPaymentsEnabled: true,
       paymentTerminalIp: true,
       paypalCredentials: true,
       stripeCredentials: true,
       jazzCashCredentials: true,
       easypaisaCredentials: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
     },
   });
   if (!restaurant) {
     throw new Error('Restaurant not found.');
   }
+  const regional = parseRestaurantRegionalSettings(restaurant);
   return {
     restaurantId,
     provider: restaurant.customerPaymentProvider,
+    enabled: {
+      paypal: restaurant.paypalPaymentsEnabled,
+      stripe: restaurant.stripePaymentsEnabled,
+      wallets: restaurant.walletPaymentsEnabled,
+      bizum: restaurant.bizumPaymentsEnabled,
+    },
+    bizumMarket: isBizumMarket(regional.countryCode, regional.currencyCode),
     paymentTerminalIp: restaurant.paymentTerminalIp ?? null,
     paypal: paypalDto(restaurant.paypalCredentials),
     stripe: stripeDto(restaurant.stripeCredentials),
     jazzcash: jazzCashDto(restaurant.jazzCashCredentials),
     easypaisa: easypaisaDto(restaurant.easypaisaCredentials),
+    bizum: bizumDto(restaurant.bizumCredentials),
   };
 }
 
@@ -343,10 +466,97 @@ export async function setRestaurantPaymentProvider(
     }
   }
 
+  const enabled = {
+    paypal: provider === CustomerPaymentProvider.PAYPAL,
+    stripe: provider === CustomerPaymentProvider.STRIPE,
+    wallets: provider === CustomerPaymentProvider.WALLETS,
+    bizum: false,
+  };
+  const current = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: { bizumPaymentsEnabled: true },
+  });
   await db.restaurant.update({
     where: { id: restaurantId },
     data: {
       customerPaymentProvider: provider,
+      paypalPaymentsEnabled: enabled.paypal,
+      stripePaymentsEnabled: enabled.stripe,
+      walletPaymentsEnabled: enabled.wallets,
+      bizumPaymentsEnabled:
+        provider === CustomerPaymentProvider.NONE
+          ? false
+          : (current?.bizumPaymentsEnabled ?? false),
+      ...(paymentTerminalIp !== undefined
+        ? { paymentTerminalIp: paymentTerminalIp?.trim() || null }
+        : {}),
+    },
+  });
+}
+
+export async function setRestaurantEnabledPaymentMethods(
+  restaurantId: string,
+  enabled: EnabledPaymentMethods,
+  paymentTerminalIp?: string | null
+) {
+  const restaurant = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: {
+      customerPaymentProvider: true,
+      paypalCredentials: true,
+      stripeCredentials: true,
+      jazzCashCredentials: true,
+      easypaisaCredentials: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
+    },
+  });
+  if (!restaurant) throw new Error('Restaurant not found.');
+
+  if (
+    enabled.paypal &&
+    !isRestaurantPayPalCredentialsReady(restaurant.paypalCredentials)
+  ) {
+    throw new Error('Save and verify PayPal credentials before turning PayPal on.');
+  }
+  if (
+    enabled.stripe &&
+    !isRestaurantStripeCredentialsReady(restaurant.stripeCredentials)
+  ) {
+    throw new Error('Save and verify Stripe credentials before turning Stripe on.');
+  }
+  if (
+    enabled.wallets &&
+    !isRestaurantJazzCashCredentialsReady(restaurant.jazzCashCredentials) &&
+    !isRestaurantEasypaisaCredentialsReady(restaurant.easypaisaCredentials)
+  ) {
+    throw new Error(
+      'Save and verify JazzCash and/or Easypaisa credentials before turning wallets on.'
+    );
+  }
+  if (enabled.bizum) {
+    if (!isRestaurantBizumCredentialsReady(restaurant.bizumCredentials)) {
+      throw new Error('Save and verify Bizum credentials before turning Bizum on.');
+    }
+    const regional = parseRestaurantRegionalSettings(restaurant);
+    if (!isBizumMarket(regional.countryCode, regional.currencyCode)) {
+      throw new Error(
+        'Bizum can be turned on only when the restaurant country is Spain and the currency is EUR.'
+      );
+    }
+  }
+
+  await db.restaurant.update({
+    where: { id: restaurantId },
+    data: {
+      paypalPaymentsEnabled: enabled.paypal,
+      stripePaymentsEnabled: enabled.stripe,
+      walletPaymentsEnabled: enabled.wallets,
+      bizumPaymentsEnabled: enabled.bizum,
+      customerPaymentProvider: legacyProviderFromFlags(
+        enabled,
+        restaurant.customerPaymentProvider
+      ),
       ...(paymentTerminalIp !== undefined
         ? { paymentTerminalIp: paymentTerminalIp?.trim() || null }
         : {}),
@@ -368,13 +578,14 @@ export async function getRestaurantPayPalRuntimeConfigBySlug(
       id: true,
       slug: true,
       customerPaymentProvider: true,
+      paypalPaymentsEnabled: true,
       paypalCredentials: true,
       ...RESTAURANT_REGIONAL_DB_SELECT,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.PAYPAL ||
+    !restaurant.paypalPaymentsEnabled ||
     !isRestaurantPayPalCredentialsReady(restaurant.paypalCredentials)
   ) {
     return null;
@@ -427,12 +638,13 @@ export async function getRestaurantStripeRuntimeConfigBySlug(
       id: true,
       slug: true,
       customerPaymentProvider: true,
+      stripePaymentsEnabled: true,
       stripeCredentials: true,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.STRIPE ||
+    !restaurant.stripePaymentsEnabled ||
     !isRestaurantStripeCredentialsReady(restaurant.stripeCredentials)
   ) {
     return null;
@@ -484,12 +696,13 @@ export async function getRestaurantJazzCashRuntimeConfigBySlug(
       id: true,
       slug: true,
       customerPaymentProvider: true,
+      walletPaymentsEnabled: true,
       jazzCashCredentials: true,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.WALLETS ||
+    !restaurant.walletPaymentsEnabled ||
     !isRestaurantJazzCashCredentialsReady(restaurant.jazzCashCredentials)
   ) {
     return null;
@@ -516,12 +729,13 @@ export async function getRestaurantJazzCashRuntimeConfigByRestaurantId(
     where: { id: restaurantId },
     select: {
       customerPaymentProvider: true,
+      walletPaymentsEnabled: true,
       jazzCashCredentials: true,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.WALLETS ||
+    !restaurant.walletPaymentsEnabled ||
     !isRestaurantJazzCashCredentialsReady(restaurant.jazzCashCredentials)
   ) {
     return null;
@@ -550,12 +764,13 @@ export async function getRestaurantEasypaisaRuntimeConfigBySlug(
       id: true,
       slug: true,
       customerPaymentProvider: true,
+      walletPaymentsEnabled: true,
       easypaisaCredentials: true,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.WALLETS ||
+    !restaurant.walletPaymentsEnabled ||
     !isRestaurantEasypaisaCredentialsReady(restaurant.easypaisaCredentials)
   ) {
     return null;
@@ -582,12 +797,13 @@ export async function getRestaurantEasypaisaRuntimeConfigByRestaurantId(
     where: { id: restaurantId },
     select: {
       customerPaymentProvider: true,
+      walletPaymentsEnabled: true,
       easypaisaCredentials: true,
     },
   });
   if (
     !restaurant ||
-    restaurant.customerPaymentProvider !== CustomerPaymentProvider.WALLETS ||
+    !restaurant.walletPaymentsEnabled ||
     !isRestaurantEasypaisaCredentialsReady(restaurant.easypaisaCredentials)
   ) {
     return null;
@@ -609,11 +825,16 @@ export async function getPublicRestaurantPaymentConfigBySlug(
     where: { slug },
     select: {
       customerPaymentProvider: true,
+      paypalPaymentsEnabled: true,
+      stripePaymentsEnabled: true,
+      walletPaymentsEnabled: true,
+      bizumPaymentsEnabled: true,
       codEnabled: true,
       paypalCredentials: true,
       stripeCredentials: true,
       jazzCashCredentials: true,
       easypaisaCredentials: true,
+      bizumCredentials: true,
       ...RESTAURANT_REGIONAL_DB_SELECT,
     },
   });
@@ -622,71 +843,49 @@ export async function getPublicRestaurantPaymentConfigBySlug(
   const regional = parseRestaurantRegionalSettings(restaurant);
   const restaurantCurrency = toPayPalCurrencyCode(regional.currencyCode);
   const restaurantCountry = regional.countryCode;
+  const config: PublicRestaurantPaymentConfig = {
+    provider: restaurant.customerPaymentProvider,
+    ready: false,
+    currencyCode: restaurantCurrency,
+    countryCode: restaurantCountry,
+    codEnabled: restaurant.codEnabled,
+  };
 
-  const provider = restaurant.customerPaymentProvider;
-  if (provider === CustomerPaymentProvider.PAYPAL) {
-    const creds = restaurant.paypalCredentials;
-    if (!isRestaurantPayPalCredentialsReady(creds)) {
-      return {
-        provider,
-        ready: false,
-        currencyCode: restaurantCurrency,
-        countryCode: restaurantCountry,
-        codEnabled: restaurant.codEnabled,
-      };
-    }
+  if (
+    restaurant.paypalPaymentsEnabled &&
+    isRestaurantPayPalCredentialsReady(restaurant.paypalCredentials)
+  ) {
+    const creds = restaurant.paypalCredentials!;
     const paypalCurrency = toPayPalCurrencyCode(
-      creds!.currency || restaurantCurrency
+      creds.currency || restaurantCurrency
     );
     const paypalCountry = resolvePayPalBuyerCountry(
-      restaurantCountry || creds!.countryCode,
+      restaurantCountry || creds.countryCode,
       paypalCurrency
     );
-    return {
-      provider,
-      ready: true,
-      currencyCode: paypalCurrency,
-      countryCode: paypalCountry,
-      paypal: {
-        clientId: creds!.clientId,
-        currency: paypalCurrency,
-        mode: normalizePayPalMode(creds!.mode),
-        buyerCountry: paypalCountry,
-      },
-      codEnabled: restaurant.codEnabled,
+    config.currencyCode = paypalCurrency;
+    config.countryCode = paypalCountry;
+    config.paypal = {
+      clientId: creds.clientId,
+      currency: paypalCurrency,
+      mode: normalizePayPalMode(creds.mode),
+      buyerCountry: paypalCountry,
     };
   }
 
-  if (provider === CustomerPaymentProvider.STRIPE) {
-    const creds = restaurant.stripeCredentials;
-    if (!isRestaurantStripeCredentialsReady(creds)) {
-      return {
-        provider,
-        ready: false,
-        currencyCode: restaurantCurrency,
-        countryCode: restaurantCountry,
-        codEnabled: restaurant.codEnabled,
-      };
-    }
-    return {
-      provider,
-      ready: true,
-      currencyCode: restaurantCurrency,
-      countryCode: restaurantCountry,
-      codEnabled: restaurant.codEnabled,
-      stripe: {
-        publishableKey: creds!.publishableKey,
-        mode: normalizeStripeMode(
-          creds!.mode,
-          creds!.publishableKey,
-          undefined
-        ),
-        currency: restaurantCurrency,
-      },
+  if (
+    restaurant.stripePaymentsEnabled &&
+    isRestaurantStripeCredentialsReady(restaurant.stripeCredentials)
+  ) {
+    const creds = restaurant.stripeCredentials!;
+    config.stripe = {
+      publishableKey: creds.publishableKey,
+      mode: normalizeStripeMode(creds.mode, creds.publishableKey, undefined),
+      currency: restaurantCurrency,
     };
   }
 
-  if (provider === CustomerPaymentProvider.WALLETS) {
+  if (restaurant.walletPaymentsEnabled) {
     const jazzReady = isRestaurantJazzCashCredentialsReady(
       restaurant.jazzCashCredentials
     );
@@ -696,22 +895,94 @@ export async function getPublicRestaurantPaymentConfigBySlug(
     const wallets: PublicRestaurantPaymentConfig['wallets'] = {};
     if (jazzReady) wallets.jazzcash = { ready: true };
     if (easyReady) wallets.easypaisa = { ready: true };
-    return {
-      provider,
-      ready: jazzReady || easyReady,
-      currencyCode: restaurantCurrency,
-      countryCode: restaurantCountry,
-      wallets: jazzReady || easyReady ? wallets : undefined,
-      codEnabled: restaurant.codEnabled,
-    };
+    if (jazzReady || easyReady) config.wallets = wallets;
   }
 
+  if (
+    restaurant.bizumPaymentsEnabled &&
+    isRestaurantBizumCredentialsReady(restaurant.bizumCredentials) &&
+    isBizumMarket(restaurantCountry, restaurantCurrency)
+  ) {
+    config.bizum = { ready: true };
+  }
+
+  config.ready = Boolean(
+    config.paypal || config.stripe || config.wallets || config.bizum
+  );
+  return config;
+}
+
+export async function getRestaurantBizumRuntimeConfigBySlug(
+  slug: string
+): Promise<{
+  restaurantId: string;
+  slug: string;
+  config: RestaurantBizumRuntimeConfig;
+} | null> {
+  const restaurant = await db.restaurant.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      bizumPaymentsEnabled: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
+    },
+  });
+  if (
+    !restaurant ||
+    !restaurant.bizumPaymentsEnabled ||
+    !isRestaurantBizumCredentialsReady(restaurant.bizumCredentials)
+  ) {
+    return null;
+  }
+  const regional = parseRestaurantRegionalSettings(restaurant);
+  if (!isBizumMarket(regional.countryCode, regional.currencyCode)) return null;
+  return bizumRuntimeFromRow(restaurant.id, restaurant.slug, restaurant.bizumCredentials!);
+}
+
+export async function getRestaurantBizumRuntimeConfigByRestaurantId(
+  restaurantId: string
+): Promise<RestaurantBizumRuntimeConfig | null> {
+  const restaurant = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: {
+      bizumPaymentsEnabled: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
+    },
+  });
+  if (
+    !restaurant ||
+    !restaurant.bizumPaymentsEnabled ||
+    !isRestaurantBizumCredentialsReady(restaurant.bizumCredentials)
+  ) {
+    return null;
+  }
+  const regional = parseRestaurantRegionalSettings(restaurant);
+  if (!isBizumMarket(regional.countryCode, regional.currencyCode)) return null;
+  return bizumRuntimeFromRow(restaurantId, '', restaurant.bizumCredentials!).config;
+}
+
+function bizumRuntimeFromRow(
+  restaurantId: string,
+  slug: string,
+  creds: {
+    merchantCode: string;
+    terminal: string;
+    secretKeyEnc: string;
+    mode: string;
+  }
+) {
   return {
-    provider: CustomerPaymentProvider.NONE,
-    ready: false,
-    currencyCode: restaurantCurrency,
-    countryCode: restaurantCountry,
-    codEnabled: restaurant.codEnabled,
+    restaurantId,
+    slug,
+    config: {
+      merchantCode: padBizumMerchantCode(creds.merchantCode),
+      terminal: padBizumTerminal(creds.terminal),
+      secretKey: decryptSecret(creds.secretKeyEnc),
+      mode: normalizeBizumMode(creds.mode),
+    } satisfies RestaurantBizumRuntimeConfig,
   };
 }
 
@@ -931,23 +1202,19 @@ export async function upsertRestaurantEasypaisaCredentials(params: {
 export async function deleteRestaurantPayPalCredentials(restaurantId: string) {
   await db.restaurantPayPalCredentials.deleteMany({ where: { restaurantId } });
   await db.restaurant.updateMany({
-    where: {
-      id: restaurantId,
-      customerPaymentProvider: CustomerPaymentProvider.PAYPAL,
-    },
-    data: { customerPaymentProvider: CustomerPaymentProvider.NONE },
+    where: { id: restaurantId },
+    data: { paypalPaymentsEnabled: false },
   });
+  await syncLegacyPaymentProvider(restaurantId);
 }
 
 export async function deleteRestaurantStripeCredentials(restaurantId: string) {
   await db.restaurantStripeCredentials.deleteMany({ where: { restaurantId } });
   await db.restaurant.updateMany({
-    where: {
-      id: restaurantId,
-      customerPaymentProvider: CustomerPaymentProvider.STRIPE,
-    },
-    data: { customerPaymentProvider: CustomerPaymentProvider.NONE },
+    where: { id: restaurantId },
+    data: { stripePaymentsEnabled: false },
   });
+  await syncLegacyPaymentProvider(restaurantId);
 }
 
 async function maybeDisableWalletsIfNoneReady(restaurantId: string) {
@@ -962,12 +1229,10 @@ async function maybeDisableWalletsIfNoneReady(restaurantId: string) {
     return;
   }
   await db.restaurant.updateMany({
-    where: {
-      id: restaurantId,
-      customerPaymentProvider: CustomerPaymentProvider.WALLETS,
-    },
-    data: { customerPaymentProvider: CustomerPaymentProvider.NONE },
+    where: { id: restaurantId },
+    data: { walletPaymentsEnabled: false },
   });
+  await syncLegacyPaymentProvider(restaurantId);
 }
 
 export async function deleteRestaurantJazzCashCredentials(
@@ -984,4 +1249,51 @@ export async function deleteRestaurantEasypaisaCredentials(
     where: { restaurantId },
   });
   await maybeDisableWalletsIfNoneReady(restaurantId);
+}
+
+export async function upsertRestaurantBizumCredentials(params: {
+  restaurantId: string;
+  merchantCode: string;
+  terminal: string;
+  secretKey?: string;
+  mode: string;
+  isVerified: boolean;
+}) {
+  const existing = await db.restaurantBizumCredentials.findUnique({
+    where: { restaurantId: params.restaurantId },
+  });
+  const secretKey =
+    params.secretKey?.trim() ||
+    (existing ? decryptSecret(existing.secretKeyEnc) : '');
+  if (!secretKey) throw new Error('Secret key is required.');
+
+  const row = await db.restaurantBizumCredentials.upsert({
+    where: { restaurantId: params.restaurantId },
+    create: {
+      restaurantId: params.restaurantId,
+      merchantCode: params.merchantCode.trim(),
+      terminal: params.terminal.trim(),
+      secretKeyEnc: encryptSecret(secretKey),
+      mode: normalizeBizumMode(params.mode),
+      isVerified: params.isVerified,
+      lastVerifiedAt: params.isVerified ? new Date() : null,
+    },
+    update: {
+      merchantCode: params.merchantCode.trim(),
+      terminal: params.terminal.trim(),
+      secretKeyEnc: encryptSecret(secretKey),
+      mode: normalizeBizumMode(params.mode),
+      isVerified: params.isVerified,
+      lastVerifiedAt: params.isVerified ? new Date() : null,
+    },
+  });
+  return bizumDto(row);
+}
+
+export async function deleteRestaurantBizumCredentials(restaurantId: string) {
+  await db.restaurantBizumCredentials.deleteMany({ where: { restaurantId } });
+  await db.restaurant.updateMany({
+    where: { id: restaurantId },
+    data: { bizumPaymentsEnabled: false },
+  });
 }

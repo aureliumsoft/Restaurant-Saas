@@ -43,6 +43,8 @@ import {
   posOrderApiPath,
 } from '@/lib/dashboard-paths';
 import { useOwnerRestaurantRegional } from '@/hooks/use-restaurant-regional';
+import { useStaffBootstrapSWR } from '@/hooks/use-staff-bootstrap-swr';
+import { BizumPosCharge } from '@/components/payments/bizum-pos-charge';
 import { useProgressiveRestaurantMenu } from '@/hooks/use-progressive-restaurant-menu';
 import { assemblePosCustomizeProduct } from '@/lib/menu/assemble-pos-customize';
 import {
@@ -515,6 +517,28 @@ export function PosScreen({
 }: PosScreenProps = {}) {
   const router = useRouter();
   const { regional, formatMoney } = useOwnerRestaurantRegional();
+  const { data: staffBootstrap } = useStaffBootstrapSWR();
+  const restaurantSlug = staffBootstrap?.data?.restaurant?.slug?.trim() ?? '';
+  const [bizumReady, setBizumReady] = useState(false);
+  const [bizumOrderRef, setBizumOrderRef] = useState<string | null>(null);
+  const [bizumPaidCents, setBizumPaidCents] = useState<number | null>(null);
+  useEffect(() => {
+    if (!restaurantSlug) return;
+    let cancelled = false;
+    void fetch(
+      `/api/customer/payment-config?restaurantSlug=${encodeURIComponent(restaurantSlug)}`
+    )
+      .then((res) => res.json())
+      .then((body: { data?: { bizum?: { ready?: boolean } } }) => {
+        if (!cancelled) setBizumReady(Boolean(body.data?.bizum?.ready));
+      })
+      .catch(() => {
+        if (!cancelled) setBizumReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantSlug]);
   const { lang: uiLang, resolve: resolveProductText } = useBilingualText();
   const { t } = useTranslation();
   const { setPosCartHasItems } = usePosCartGuard();
@@ -1415,6 +1439,13 @@ export function PosScreen({
     0,
     afterSr + taxAmount - disAmount + activeServiceChargeAmount
   );
+  useEffect(() => {
+    if (bizumPaidCents == null) return;
+    if (Math.round(grandTotal * 100) === bizumPaidCents) return;
+    setBizumOrderRef(null);
+    setBizumPaidCents(null);
+    toast.warn(t('pos.bizumTotalChanged'));
+  }, [grandTotal, bizumPaidCents, t]);
   const cartItemCount = useMemo(
     () => cart.reduce((n, line) => n + line.qty, 0),
     [cart]
@@ -2482,8 +2513,10 @@ export function PosScreen({
     terminalProcessing,
   ]);
 
-  function handleSelectPaymentMode(mode: 'cash' | 'card' | 'cod') {
+  function handleSelectPaymentMode(mode: 'cash' | 'card' | 'cod' | 'bizum') {
     setPaymentMode(mode);
+    setBizumOrderRef(null);
+    setBizumPaidCents(null);
     resetCardPayment();
     setAmountPaid('');
     if (
@@ -2666,6 +2699,7 @@ export function PosScreen({
 
   const isCardPaymentComplete = cardPaymentStatus === 'success';
   const isCardMode = paymentMode === 'card';
+  const isBizumMode = paymentMode === 'bizum';
   const isCodMode =
     paymentMode === 'cod' &&
     isDeliveryMode &&
@@ -2783,6 +2817,8 @@ export function PosScreen({
         payment: paymentAmount,
         paymentMode: effectivePaymentMode,
         paymentStatus: resolvedPaymentStatus,
+        bizumOrderRef:
+          effectivePaymentMode === 'bizum' ? bizumOrderRef ?? undefined : undefined,
         address: addressTrim || undefined,
         taxAmount,
         discountAmount: disAmount,
@@ -4420,6 +4456,19 @@ export function PosScreen({
                           {t('pos.card')}
                         </Button>
                         ) : null}
+                        {tablePayBeforeKitchen && bizumReady ? (
+                        <Button
+                          type="button"
+                          variant={paymentMode === 'bizum' ? 'default' : 'outline'}
+                          className={cn(
+                            'col-span-2 h-11 justify-start gap-2 rounded-xl bg-[#00a9ce] text-white hover:bg-[#008eae]',
+                            paymentMode === 'bizum' && 'ring-2 ring-[#008eae]'
+                          )}
+                          onClick={() => handleSelectPaymentMode('bizum')}
+                        >
+                          {t('pos.bizum')}
+                        </Button>
+                        ) : null}
                         {isDeliveryMode && fulfillmentSettings.codEnabled ? (
                         <Button
                           type="button"
@@ -4497,6 +4546,16 @@ export function PosScreen({
                           )}
                         </div>
                       </div>
+                    ) : isBizumMode ? (
+                      <BizumPosCharge
+                        amount={grandTotal}
+                        disabled={savingOrder}
+                        onPaid={(orderRef, chargedCents) => {
+                          setBizumOrderRef(orderRef);
+                          setBizumPaidCents(chargedCents);
+                          setAmountPaid((chargedCents / 100).toFixed(2));
+                        }}
+                      />
                     ) : isCodMode ? (
                       <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                         {t('pos.cashOnDeliveryHint')}
@@ -4615,6 +4674,8 @@ export function PosScreen({
                       ? isTableMode && !tableId.trim()
                       : isCodMode
                         ? false
+                        : isBizumMode
+                        ? !bizumOrderRef
                         : isCardMode
                         ? !isCardPaymentComplete
                         : isTableMode
@@ -4642,8 +4703,14 @@ export function PosScreen({
                       });
                       return;
                     }
-                    const pm = isCodMode ? 'cod' : isCardMode ? 'card' : 'cash';
-                    const pay = isCardMode || isCodMode
+                    const pm = isCodMode
+                      ? 'cod'
+                      : isBizumMode
+                        ? 'bizum'
+                        : isCardMode
+                          ? 'card'
+                          : 'cash';
+                    const pay = isCardMode || isCodMode || isBizumMode
                       ? grandTotal.toFixed(2)
                       : (Number(amountPaid) || 0).toFixed(2);
                     setPaymentMode(pm);

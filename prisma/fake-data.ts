@@ -109,6 +109,10 @@ export function fakeRestaurantComplete() {
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),
     customerPaymentProvider: CustomerPaymentProvider.NONE,
+    paypalPaymentsEnabled: false,
+    stripePaymentsEnabled: false,
+    walletPaymentsEnabled: false,
+    bizumPaymentsEnabled: false,
   };
 }
 export function fakeMenuQrVisit() {
@@ -197,6 +201,29 @@ export function fakeRestaurantJazzCashCredentialsComplete() {
     integritySaltEnc: faker.lorem.words(5),
     returnUrl: undefined,
     mode: 'sandbox',
+    isVerified: false,
+    lastVerifiedAt: undefined,
+    createdAt: new Date(),
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeRestaurantBizumCredentials() {
+  return {
+    merchantCode: faker.lorem.words(5),
+    terminal: faker.lorem.words(5),
+    secretKeyEnc: faker.lorem.words(5),
+    lastVerifiedAt: undefined,
+    updatedAt: faker.date.anytime(),
+  };
+}
+export function fakeRestaurantBizumCredentialsComplete() {
+  return {
+    id: faker.string.uuid(),
+    restaurantId: faker.string.uuid(),
+    merchantCode: faker.lorem.words(5),
+    terminal: faker.lorem.words(5),
+    secretKeyEnc: faker.lorem.words(5),
+    mode: 'test',
     isVerified: false,
     lastVerifiedAt: undefined,
     createdAt: new Date(),

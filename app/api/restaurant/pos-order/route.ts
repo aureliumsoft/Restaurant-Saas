@@ -25,6 +25,7 @@ import {
   RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
 } from '@/lib/restaurant-fulfillment-settings';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
+import { consumeBizumPosCharge, releaseBizumPosCharge } from '@/lib/bizum-intent';
 import { resolvePosPaymentLedgerAmount } from '@/lib/order-payment';
 import { getOpenPosShift } from '@/lib/pos-shift';
 import {
@@ -53,6 +54,7 @@ import {
 export async function POST(req: NextRequest) {
   let restaurantId = '';
   let idempotencyKey: string | null = null;
+  let consumedBizumRef: string | null = null;
   try {
     const auth = await getRestaurantIdForRequest(req, {
       moduleKey: 'pos',
@@ -345,6 +347,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (paymentMode === 'bizum') {
+      const bizumOrderRef =
+        typeof body.bizumOrderRef === 'string' ? body.bizumOrderRef.trim() : '';
+      const consumed = await consumeBizumPosCharge({
+        restaurantId,
+        orderRef: bizumOrderRef,
+        amount: grandTotal,
+      });
+      if (!consumed.ok) {
+        return NextResponse.json({ error: consumed.error }, { status: 400 });
+      }
+      consumedBizumRef = bizumOrderRef;
+    }
+
     const result = await db.$transaction(
       async (tx) => {
         const openShift = await getOpenPosShift({
@@ -496,16 +512,25 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (e) {
+    const releaseCharge = async () => {
+      if (!consumedBizumRef) return;
+      await releaseBizumPosCharge(consumedBizumRef).catch((releaseError) => {
+        console.error('Could not release Bizum charge:', releaseError);
+      });
+    };
     if (e instanceof Error && e.message === 'NO_ACTIVE_SHIFT') {
+      await releaseCharge();
       return NextResponse.json(
         { error: 'Start a new shift before creating orders.' },
         { status: 409 }
       );
     }
     if (isMajorIngredientOutOfStockError(e)) {
+      await releaseCharge();
       return NextResponse.json({ error: e.message }, { status: 400 });
     }
     if (e instanceof Error && e.message.includes('Select a variation')) {
+      await releaseCharge();
       return NextResponse.json({ error: e.message }, { status: 400 });
     }
     if (isPrismaUniqueViolation(e)) {
@@ -529,6 +554,7 @@ export async function POST(req: NextRequest) {
       }
     }
     console.error(e);
+    await releaseCharge();
     return NextResponse.json(
       { error: 'Failed to save POS order' },
       { status: 500 }

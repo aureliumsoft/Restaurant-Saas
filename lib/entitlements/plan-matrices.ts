@@ -73,7 +73,7 @@ const GROWTH_CAPS: PlanCaps = {
   roles: 3,
   menuBanners: 3,
   mainBanner: true,
-  onlinePaymentMethods: 1,
+  onlinePaymentMethods: null,
 };
 
 const SCALE_CAPS: PlanCaps = {
@@ -85,7 +85,7 @@ const SCALE_CAPS: PlanCaps = {
   roles: 5,
   menuBanners: null,
   mainBanner: true,
-  onlinePaymentMethods: 1,
+  onlinePaymentMethods: null,
 };
 
 export const PRO_CAPS: PlanCaps = {
@@ -297,7 +297,7 @@ export const GROWTH_MODULES = buildModules({
   }),
   branches: m('limited', { tableQr: true }),
   usersRoles: m('limited'),
-  onlinePayments: m('limited', { singleMethod: true }),
+  onlinePayments: m('full'),
   terminalPayment: m('paid'),
   website: m('full'),
   kiosk: m('paid'),
@@ -342,7 +342,7 @@ export const SCALE_MODULES = buildModules({
   }),
   branches: m('limited', { tableQr: true }),
   usersRoles: m('limited'),
-  onlinePayments: m('limited', { singleMethod: true }),
+  onlinePayments: m('full'),
   terminalPayment: m('paid'),
   website: m('full'),
   kiosk: m('full'),

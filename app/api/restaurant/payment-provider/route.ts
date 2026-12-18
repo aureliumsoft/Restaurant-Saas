@@ -4,14 +4,23 @@ import { z } from 'zod';
 
 import {
   getRestaurantPaymentProviderDto,
+  setRestaurantEnabledPaymentMethods,
   setRestaurantPaymentProvider,
 } from '@/lib/restaurant-payment-credentials';
 import { requireRestaurantSession } from '@/lib/restaurant/require-session';
 
 export const runtime = 'nodejs';
 
+const enabledSchema = z.object({
+  paypal: z.boolean(),
+  stripe: z.boolean(),
+  wallets: z.boolean(),
+  bizum: z.boolean(),
+});
+
 const bodySchema = z.object({
-  provider: z.nativeEnum(CustomerPaymentProvider),
+  provider: z.nativeEnum(CustomerPaymentProvider).optional(),
+  enabled: enabledSchema.optional(),
   paymentTerminalIp: z.string().max(45).optional().nullable(),
 });
 
@@ -43,14 +52,13 @@ export async function PUT(req: Request) {
   }
 
   const parsed = bodySchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  if (!parsed.success || (!parsed.data.enabled && !parsed.data.provider)) {
+    return NextResponse.json({ error: 'Choose at least one payment method.' }, { status: 400 });
   }
 
-  const {
-    assertModuleNotPaid,
-    assertCanConfigureOnlinePayment,
-  } = await import('@/lib/subscription-plan-enforcement');
+  const { assertModuleNotPaid } = await import(
+    '@/lib/subscription-plan-enforcement'
+  );
 
   const terminalIp =
     typeof parsed.data.paymentTerminalIp === 'string'
@@ -65,7 +73,10 @@ export async function PUT(req: Request) {
     if (terminalDenied) return terminalDenied;
   }
 
-  if (parsed.data.provider !== CustomerPaymentProvider.NONE) {
+  const onlineRequested = parsed.data.enabled
+    ? Object.values(parsed.data.enabled).some(Boolean)
+    : parsed.data.provider !== CustomerPaymentProvider.NONE;
+  if (onlineRequested) {
     const onlinePaid = await assertModuleNotPaid(
       session.ctx.restaurant.id,
       'onlinePayments',
@@ -74,26 +85,20 @@ export async function PUT(req: Request) {
     if (onlinePaid) return onlinePaid;
   }
 
-  const providerKey =
-    parsed.data.provider === CustomerPaymentProvider.STRIPE
-      ? 'stripe'
-      : parsed.data.provider === CustomerPaymentProvider.PAYPAL
-        ? 'paypal'
-        : null;
-  if (providerKey) {
-    const onlineDenied = await assertCanConfigureOnlinePayment(
-      session.ctx.restaurant.id,
-      providerKey
-    );
-    if (onlineDenied) return onlineDenied;
-  }
-
   try {
-    await setRestaurantPaymentProvider(
-      session.ctx.restaurant.id,
-      parsed.data.provider,
-      parsed.data.paymentTerminalIp
-    );
+    if (parsed.data.enabled) {
+      await setRestaurantEnabledPaymentMethods(
+        session.ctx.restaurant.id,
+        parsed.data.enabled,
+        parsed.data.paymentTerminalIp
+      );
+    } else if (parsed.data.provider) {
+      await setRestaurantPaymentProvider(
+        session.ctx.restaurant.id,
+        parsed.data.provider,
+        parsed.data.paymentTerminalIp
+      );
+    }
     const data = await getRestaurantPaymentProviderDto(session.ctx.restaurant.id);
     return NextResponse.json({ data });
   } catch (e) {

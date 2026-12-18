@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { validateBranchForRestaurant } from '@/lib/branch/branch-scope';
 import { buildKitchenTicketItemRows } from '@/lib/kitchen-ticket-items';
 import { getCustomerAccountSession } from '@/lib/customer-auth/session';
+import { readTrustedIntentCustomer } from '@/lib/internal-order-fulfillment';
 import { findDiningTableForBranch } from '@/lib/dining-tables-query';
 import { markDiningTableReserved } from '@/lib/dining-table-status';
 import { db } from '@/lib/db';
@@ -194,7 +195,8 @@ export async function POST(req: NextRequest) {
   }
 
   const customerSession = mobileTableQr
-    ? await getCustomerAccountSession(req, { restaurantId: restaurant.id })
+    ? (await getCustomerAccountSession(req, { restaurantId: restaurant.id })) ??
+      (await readTrustedIntentCustomer(req, restaurant.id))
     : null;
 
   if (mobileTableQr && !customerSession) {
