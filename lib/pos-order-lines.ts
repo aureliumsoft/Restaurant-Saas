@@ -25,7 +25,6 @@ export type NormalizedPosOrderLine = {
 };
 
 export function paymentModeToMethodLabel(paymentMode: string): string {
-  if (paymentMode === 'bizum') return 'Bizum';
   if (paymentMode === 'cod') return 'Cash on delivery';
   if (paymentMode === 'card') return 'Card';
   if (paymentMode === 'card_terminal') return 'Card Terminal';
@@ -35,7 +34,6 @@ export function paymentModeToMethodLabel(paymentMode: string): string {
 
 export function paymentMethodToMode(method: string | null | undefined): string {
   const normalized = String(method ?? '').toLowerCase();
-  if (normalized.includes('bizum')) return 'bizum';
   if (normalized.includes('delivery')) return 'cod';
   if (normalized.includes('terminal')) return 'card_terminal';
   if (normalized.includes('card')) return 'card';

@@ -4,7 +4,9 @@ import { TableServiceRequestType } from '@prisma/client';
 import { z } from 'zod';
 
 import { validateBranchForRestaurant } from '@/lib/branch/branch-scope';
+import { getCustomerAccountSession } from '@/lib/customer-auth/session';
 import { db } from '@/lib/db';
+import { bindOrAssertTableGuest } from '@/lib/dining-table-guest';
 import { findDiningTableForBranch } from '@/lib/dining-tables-query';
 import { parseDineInPaymentTiming } from '@/lib/restaurant-dine-in-payment';
 import { publishRestaurantRealtime } from '@/lib/realtime/publish';
@@ -15,6 +17,7 @@ const bodySchema = z.object({
   branchId: z.string().uuid().optional(),
   type: z.enum(['SERVICE', 'BILL']),
   message: z.string().max(500).optional(),
+  requireAuth: z.boolean().optional(),
 });
 
 /**
@@ -37,7 +40,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { restaurantSlug, tableId, branchId, type, message } = parsed.data;
+    const { restaurantSlug, tableId, branchId, type, message, requireAuth } =
+      parsed.data;
 
     const restaurant = await db.restaurant.findUnique({
       where: { slug: restaurantSlug },
@@ -67,6 +71,26 @@ export async function POST(req: NextRequest) {
     );
     if (!table) {
       return NextResponse.json({ error: 'Table not found' }, { status: 404 });
+    }
+
+    if (requireAuth) {
+      const customerSession = await getCustomerAccountSession(req, {
+        restaurantId: restaurant.id,
+      });
+      if (!customerSession) {
+        return NextResponse.json(
+          { error: 'Sign in with Google is required for table QR ordering.' },
+          { status: 401 }
+        );
+      }
+      const bound = await bindOrAssertTableGuest(db, {
+        diningTableId: table.id,
+        accountId: customerSession.accountId,
+        email: customerSession.email,
+      });
+      if (!bound.ok) {
+        return NextResponse.json({ error: bound.error }, { status: bound.status });
+      }
     }
 
     const tableMeta = await db.diningTable.findUnique({

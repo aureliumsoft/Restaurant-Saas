@@ -2,7 +2,9 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { validateBranchForRestaurant } from '@/lib/branch/branch-scope';
+import { getCustomerAccountSession } from '@/lib/customer-auth/session';
 import { db } from '@/lib/db';
+import { bindOrAssertTableGuest } from '@/lib/dining-table-guest';
 import { findDiningTableForBranch } from '@/lib/dining-tables-query';
 import { orderItemDisplayName } from '@/lib/orders/order-item-name';
 import { parseDineInPaymentTiming } from '@/lib/restaurant-dine-in-payment';
@@ -11,7 +13,8 @@ import { tableOrderDisplayStatus } from '@/lib/table-guest-status';
 
 /**
  * Guest table QR session: table label, payment timing, orders, open requests.
- * Query: restaurantSlug, tableId, branchId?
+ * Query: restaurantSlug, tableId, branchId?, auth=1
+ * When auth=1, Google/customer session is required and the Gmail is bound to the table.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -19,6 +22,7 @@ export async function GET(req: NextRequest) {
     const restaurantSlug = (sp.get('restaurantSlug') ?? '').trim();
     const tableId = resolveRouteId(sp.get('tableId'));
     const branchIdRaw = resolveRouteId(sp.get('branchId'));
+    const requireAuth = sp.get('auth') === '1';
 
     if (!restaurantSlug || !tableId) {
       return NextResponse.json(
@@ -63,8 +67,34 @@ export async function GET(req: NextRequest) {
 
     const tableMeta = await db.diningTable.findUnique({
       where: { id: table.id },
-      select: { branchId: true },
+      select: { branchId: true, guestEmail: true, guestAccountId: true },
     });
+
+    let guestEmail: string | null = tableMeta?.guestEmail ?? null;
+    const customerSession = requireAuth
+      ? await getCustomerAccountSession(req, { restaurantId: restaurant.id })
+      : null;
+
+    if (requireAuth) {
+      if (!customerSession) {
+        return NextResponse.json(
+          { error: 'Sign in with Google is required for table QR ordering.' },
+          { status: 401 }
+        );
+      }
+      const bound = await bindOrAssertTableGuest(db, {
+        diningTableId: table.id,
+        accountId: customerSession.accountId,
+        email: customerSession.email,
+      });
+      if (!bound.ok) {
+        return NextResponse.json(
+          { error: bound.error, code: 'TABLE_RESERVED_OTHER_GUEST' },
+          { status: bound.status }
+        );
+      }
+      guestEmail = customerSession.email;
+    }
 
     const timing = parseDineInPaymentTiming(restaurant.dineInPaymentTiming);
 
@@ -90,6 +120,7 @@ export async function GET(req: NextRequest) {
           select: {
             quantity: true,
             productName: true,
+            price: true,
             menuItem: { select: { name: true } },
           },
         },
@@ -150,19 +181,22 @@ export async function GET(req: NextRequest) {
         items: o.items.map((it) => ({
           quantity: it.quantity,
           name: orderItemDisplayName(it),
+          unitPrice: Number(it.price) || 0,
         })),
       };
     });
 
-    const unpaidTotal = orderRows
+    const activeOrders = orderRows.filter((o) => o.displayStatus !== 'canceled');
+    const billTotal = activeOrders.reduce((sum, o) => sum + o.total, 0);
+    const unpaidTotal = activeOrders
       .filter((o) => {
         const s = String(o.paymentStatus).toLowerCase();
-        return (
-          o.displayStatus !== 'canceled' &&
-          (s === 'pending' || s === 'pedding')
-        );
+        return s === 'pending' || s === 'pedding';
       })
       .reduce((sum, o) => sum + o.total, 0);
+
+    const staffRequestOpen = requests.some((r) => r.type === 'SERVICE');
+    const billRequestOpen = requests.some((r) => r.type === 'BILL');
 
     return NextResponse.json({
       data: {
@@ -171,11 +205,15 @@ export async function GET(req: NextRequest) {
           name: table.name,
           status: table.status,
           branchId: tableMeta?.branchId ?? branchId,
+          guestEmail,
         },
         restaurantSlug: restaurant.slug,
         dineInPaymentTiming: timing,
         unpaidTotal,
-        canRequestBill: timing === 'ON_LEAVE' && unpaidTotal > 0,
+        billTotal,
+        canRequestBill: billTotal > 0,
+        staffRequestOpen,
+        billRequestOpen,
         orders: orderRows,
         requests: requests.map((r) => ({
           id: r.id,

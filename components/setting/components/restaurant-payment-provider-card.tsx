@@ -15,28 +15,52 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { PremiumDisabledControl } from '@/components/premium/premium-disabled-control';
 import { PremiumGate } from '@/components/premium/premium-gate';
+import { useEntitlements } from '@/hooks/use-entitlements';
 
-type EnabledMethods = {
-  paypal: boolean;
-  stripe: boolean;
-  wallets: boolean;
-  bizum: boolean;
-};
+type Provider = 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
 
 type PaymentProviderState = {
   restaurantId?: string;
-  provider: 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
-  enabled: EnabledMethods;
-  bizumMarket: boolean;
+  provider: Provider;
   paymentTerminalIp: string | null;
   paypal: { configured: boolean; verified: boolean };
   stripe: { configured: boolean; verified: boolean };
   jazzcash: { configured: boolean; verified: boolean };
   easypaisa: { configured: boolean; verified: boolean };
-  bizum: { configured: boolean; verified: boolean };
 };
+
+function walletLabel(
+  state: PaymentProviderState | null,
+  t: (key: string) => string
+): string {
+  const notConfigured = ` (${t('settings.cards.paymentProvider.notConfigured')})`;
+  if (!state) return notConfigured;
+  const parts: string[] = [];
+  if (state.jazzcash.verified) parts.push('JazzCash');
+  else if (state.jazzcash.configured) {
+    parts.push(
+      `JazzCash ${t('settings.cards.paymentProvider.needsVerification')}`
+    );
+  }
+  if (state.easypaisa.verified) parts.push('Easypaisa');
+  else if (state.easypaisa.configured) {
+    parts.push(
+      `Easypaisa ${t('settings.cards.paymentProvider.needsVerification')}`
+    );
+  }
+  if (parts.length === 0) return notConfigured;
+  return ` (${parts.join(' + ')})`;
+}
 
 export function RestaurantPaymentProviderCard({
   cardPaymentsEnabled = true,
@@ -49,10 +73,15 @@ export function RestaurantPaymentProviderCard({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const { limitFlag, caps } = useEntitlements();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [state, setState] = useState<PaymentProviderState | null>(null);
   const [terminalIp, setTerminalIp] = useState('');
+
+  const singleMethodOnly =
+    limitFlag('onlinePayments', 'singleMethod', false) ||
+    caps?.onlinePaymentMethods === 1;
 
   const load = useCallback(async () => {
     const res = await axios.get<{ data?: PaymentProviderState }>(
@@ -81,13 +110,13 @@ export function RestaurantPaymentProviderCard({
     };
   }, [load, t]);
 
-  async function handleEnabledChange(next: EnabledMethods) {
-    if (!state) return;
+  async function handleProviderChange(next: Provider) {
+    if (!state || next === state.provider) return;
     setSaving(true);
     try {
       const res = await axios.put<{ data?: PaymentProviderState }>(
         '/api/restaurant/payment-provider',
-        { enabled: next, paymentTerminalIp: terminalIp.trim() || null }
+        { provider: next, paymentTerminalIp: terminalIp.trim() || null }
       );
       const nextState = res.data?.data ?? null;
       setState(nextState);
@@ -111,7 +140,7 @@ export function RestaurantPaymentProviderCard({
       const res = await axios.put<{ data?: PaymentProviderState }>(
         '/api/restaurant/payment-provider',
         {
-          enabled: state.enabled,
+          provider: state.provider,
           paymentTerminalIp: terminalIp.trim() || null,
         }
       );
@@ -140,12 +169,7 @@ export function RestaurantPaymentProviderCard({
     );
   }
 
-  const enabled = state?.enabled ?? {
-    paypal: false,
-    stripe: false,
-    wallets: false,
-    bizum: false,
-  };
+  const provider = state?.provider ?? 'NONE';
 
   return (
     <Card>
@@ -166,67 +190,46 @@ export function RestaurantPaymentProviderCard({
         >
           <div className="space-y-2">
             <p className="text-sm font-medium">
-              {t('settings.cards.paymentProvider.enabledMethods')}
+              {t('settings.cards.paymentProvider.activeGateway')}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.cards.paymentProvider.enabledHint')}
-            </p>
-            {(
-              [
-                {
-                  key: 'paypal' as const,
-                  label: 'PayPal',
-                  ready: Boolean(state?.paypal.verified),
-                  disabled: false,
-                },
-                {
-                  key: 'stripe' as const,
-                  label: 'Stripe',
-                  ready: Boolean(state?.stripe.verified),
-                  disabled: false,
-                },
-                {
-                  key: 'wallets' as const,
-                  label: t('settings.cards.paymentProvider.walletsLabel'),
-                  ready: Boolean(
-                    state?.jazzcash.verified || state?.easypaisa.verified
-                  ),
-                  disabled: false,
-                },
-                {
-                  key: 'bizum' as const,
-                  label: 'Bizum',
-                  ready: Boolean(state?.bizum.verified && state?.bizumMarket),
-                  disabled: !state?.bizumMarket,
-                },
-              ] as const
-            ).map((method) => (
-              <label
-                key={method.key}
-                className="flex items-center gap-2 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  checked={enabled[method.key]}
-                  disabled={saving || !method.ready || method.disabled}
-                  onChange={(event) => {
-                    void handleEnabledChange({
-                      ...enabled,
-                      [method.key]: event.target.checked,
-                    });
-                  }}
+            <Select
+              value={provider}
+              onValueChange={(value) => handleProviderChange(value as Provider)}
+              disabled={saving}
+            >
+              <SelectTrigger className="max-w-sm">
+                <SelectValue
+                  placeholder={t(
+                    'settings.cards.paymentProvider.selectPaymentMethod'
+                  )}
                 />
-                <span>
-                  {method.label}
-                  {method.ready
-                    ? ''
-                    : ` (${t('settings.cards.paymentProvider.notConfigured')})`}
-                </span>
-              </label>
-            ))}
-            <p className="text-xs text-muted-foreground">
-              {t('settings.cards.paymentProvider.bizumSpainOnly')}
-            </p>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NONE">
+                  {t('settings.cards.paymentProvider.noneCashOnly')}
+                </SelectItem>
+                <SelectItem value="PAYPAL">
+                  PayPal
+                  {state?.paypal.verified
+                    ? ` (${t('settings.cards.paymentProvider.configured')})`
+                    : state?.paypal.configured
+                      ? ` (${t('settings.cards.paymentProvider.needsVerification')})`
+                      : ` (${t('settings.cards.paymentProvider.notConfigured')})`}
+                </SelectItem>
+                <SelectItem value="STRIPE">
+                  Stripe
+                  {state?.stripe.verified
+                    ? ` (${t('settings.cards.paymentProvider.configured')})`
+                    : state?.stripe.configured
+                      ? ` (${t('settings.cards.paymentProvider.needsVerification')})`
+                      : ` (${t('settings.cards.paymentProvider.notConfigured')})`}
+                </SelectItem>
+                <SelectItem value="WALLETS">
+                  {t('settings.cards.paymentProvider.walletsLabel')}
+                  {walletLabel(state, t)}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -262,24 +265,34 @@ export function RestaurantPaymentProviderCard({
                     'settings.cards.paymentProvider.configureEasypaisa',
                   editKey: 'settings.cards.paymentProvider.editEasypaisaConfig',
                 },
-                {
-                  key: 'bizum' as const,
-                  href: '/settings/payments/bizum',
-                  configured: Boolean(state?.bizum.configured),
-                  configureKey: 'settings.cards.paymentProvider.configureBizum',
-                  editKey: 'settings.cards.paymentProvider.editBizumConfig',
-                },
               ] as const
-            ).map((method) => (
-              <Button
-                key={method.key}
-                type="button"
-                variant={method.configured ? 'outline' : 'default'}
-                onClick={() => router.push(method.href)}
-              >
-                {method.configured ? t(method.editKey) : t(method.configureKey)}
-              </Button>
-            ))}
+            ).map((method) => {
+              const anyConfigured = Boolean(
+                state?.paypal.configured ||
+                  state?.stripe.configured ||
+                  state?.jazzcash.configured ||
+                  state?.easypaisa.configured
+              );
+              const lockedExtra =
+                singleMethodOnly && anyConfigured && !method.configured;
+              return (
+                <PremiumDisabledControl
+                  key={method.key}
+                  locked={lockedExtra}
+                  label={t(method.configureKey)}
+                >
+                  <Button
+                    type="button"
+                    variant={method.configured ? 'outline' : 'default'}
+                    onClick={() => router.push(method.href)}
+                  >
+                    {method.configured
+                      ? t(method.editKey)
+                      : t(method.configureKey)}
+                  </Button>
+                </PremiumDisabledControl>
+              );
+            })}
           </div>
         </PremiumGate>
 

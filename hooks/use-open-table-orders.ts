@@ -37,6 +37,10 @@ function rebuildCard(
     unpaidCount: unpaid.length,
     kitchenPendingCount: orders.filter((o) => !o.kitchenSent).length,
     kitchenSentCount: orders.filter((o) => o.kitchenSent).length,
+    kitchenMakingCount: orders.filter((o) => {
+      const s = String(o.kitchenStatus ?? '').toLowerCase();
+      return o.kitchenSent && (s === 'pending' || s === 'making' || s === '');
+    }).length,
     hasServiceRequest: false,
     hasBillRequest: false,
     requests: [],

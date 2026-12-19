@@ -7,6 +7,7 @@ import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 import { getRestaurantIdForRequest } from '@/lib/restaurant-owner';
 import { publishOrderLifecycleUpdate } from '@/lib/realtime/publish';
 import { orderStatusAfterKitchen } from '@/lib/delivery/service';
+import { isDineInPayBeforeKitchen } from '@/lib/restaurant-dine-in-payment';
 import { resolveRouteParams } from '@/lib/resolve-route-id';
 
 const FINAL_TO_ORDER: Record<string, string> = {
@@ -78,12 +79,40 @@ export async function PATCH(
           WHERE "id" = ${ticketId}
         `
       );
-      const orderStatus = await orderStatusAfterKitchen(
+      let orderStatus = await orderStatusAfterKitchen(
         tx,
         orderId,
         status as 'completed' | 'canceled',
         auth.userId
       );
+
+      // Pay-after-kitchen dine-in: keep the tab open until staff collects payment.
+      if (status === 'completed' && orderStatus === 'completed') {
+        const current = await tx.order.findUnique({
+          where: { id: orderId },
+          select: {
+            diningTableId: true,
+            payments: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              select: { status: true },
+            },
+            restaurant: { select: { dineInPaymentTiming: true } },
+          },
+        });
+        const payStatus = String(
+          current?.payments[0]?.status ?? ''
+        ).toLowerCase();
+        const unpaid = payStatus === 'pending' || payStatus === 'pedding';
+        if (
+          current?.diningTableId &&
+          unpaid &&
+          !isDineInPayBeforeKitchen(current.restaurant.dineInPaymentTiming)
+        ) {
+          orderStatus = 'ready';
+        }
+      }
+
       const order = await tx.order.update({
         where: { id: orderId },
         data: { status: orderStatus },

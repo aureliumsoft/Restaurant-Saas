@@ -428,6 +428,10 @@ export function PosTableOrdersSheet({
       );
       return;
     }
+    if ((card.kitchenMakingCount ?? 0) > 0) {
+      toast.warn(t('pos.toasts.waitKitchenBeforePay'));
+      return;
+    }
     const unpaid = card.orders.filter((o) => {
       const s = String(o.paymentStatus ?? '').toLowerCase();
       return s === 'pending' || s === 'pedding';
@@ -464,6 +468,11 @@ export function PosTableOrdersSheet({
         toast.warn(
           t('pos.toasts.sendAllTicketsFirst', { count: latest.kitchenPendingCount })
         );
+        setPayCard(null);
+        return;
+      }
+      if ((latest.kitchenMakingCount ?? 0) > 0) {
+        toast.warn(t('pos.toasts.waitKitchenBeforePay'));
         setPayCard(null);
         return;
       }
@@ -518,6 +527,11 @@ export function PosTableOrdersSheet({
       toast.warn(
         t('pos.toasts.sendAllTicketsFirst', { count: payCard.kitchenPendingCount })
       );
+      setPayCard(null);
+      return;
+    }
+    if ((payCard.kitchenMakingCount ?? 0) > 0) {
+      toast.warn(t('pos.toasts.waitKitchenBeforePay'));
       setPayCard(null);
       return;
     }
@@ -657,7 +671,9 @@ export function PosTableOrdersSheet({
               <ul className="space-y-3">
                 {cards.map((card) => {
                   const canPay =
-                    card.totalDue > 0 && card.kitchenPendingCount === 0;
+                    card.totalDue > 0 &&
+                    card.kitchenPendingCount === 0 &&
+                    (card.kitchenMakingCount ?? 0) === 0;
                   return (
                     <li
                       key={card.diningTableId}
@@ -900,15 +916,22 @@ export function PosTableOrdersSheet({
                             </Button>
                           </div>
                         ) : card.totalDue > 0 ? (
-                          <Button
-                            type="button"
-                            className="h-11 w-full rounded-xl text-sm font-semibold"
-                            disabled={anyBusy || !canPay}
-                            onClick={() => openPay(card)}
-                          >
-                            <Banknote className="mr-2 h-4 w-4" />
-                            {t('pos.sheets.tableOrders.payAmount', { amount: formatMoney(card.totalDue) })}
-                          </Button>
+                          <div className="space-y-1.5">
+                            {!canPay ? (
+                              <p className="text-center text-[11px] text-amber-700 dark:text-amber-300">
+                                {t('pos.sheets.tableOrders.waitKitchenBeforePay')}
+                              </p>
+                            ) : null}
+                            <Button
+                              type="button"
+                              className="h-11 w-full rounded-xl text-sm font-semibold"
+                              disabled={anyBusy || !canPay}
+                              onClick={() => openPay(card)}
+                            >
+                              <Banknote className="mr-2 h-4 w-4" />
+                              {t('pos.sheets.tableOrders.payAmount', { amount: formatMoney(card.totalDue) })}
+                            </Button>
+                          </div>
                         ) : (
                           <p className="text-center text-xs text-emerald-700 dark:text-emerald-300">
                             {t('pos.sheets.tableOrders.allTicketsPaidAndInKitchen')}

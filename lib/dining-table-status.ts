@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { DiningTableStatus } from '@prisma/client';
 
+import { clearDiningTableGuest } from '@/lib/dining-table-guest';
 import {
   isDineInPayBeforeKitchen,
   parseDineInPaymentTiming,
@@ -111,6 +112,7 @@ export async function releaseDiningTableIfIdle(
       where: { id: diningTableId },
       data: { status: DiningTableStatus.AVAILABLE },
     });
+    await clearDiningTableGuest(tx, diningTableId);
     return;
   }
 
@@ -145,6 +147,7 @@ export async function releaseDiningTableIfIdle(
     where: { id: diningTableId },
     data: { status: DiningTableStatus.AVAILABLE },
   });
+  await clearDiningTableGuest(tx, diningTableId);
 }
 
 /**

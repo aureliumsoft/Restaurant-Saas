@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  IconArrowLeft,
   IconBell,
+  IconCheck,
   IconClipboardList,
+  IconPlus,
   IconReceipt,
-  IconToolsKitchen2,
 } from '@tabler/icons-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { TableOrderDisplayStatus } from '@/lib/table-guest-status';
 
-export type TableHubTab = 'menu' | 'ordering' | 'services';
+export type TableHubTab = 'home' | 'menu' | 'track' | 'bill';
 
 type SessionOrder = {
   id: string;
@@ -23,7 +25,7 @@ type SessionOrder = {
   total: number;
   paymentStatus: string;
   itemCount: number;
-  items: { quantity: number; name: string }[];
+  items: { quantity: number; name: string; unitPrice?: number }[];
   createdAt: string;
 };
 
@@ -36,10 +38,19 @@ type SessionRequest = {
 };
 
 type TableSessionData = {
-  table: { id: string; name: string; status: string; branchId: string | null };
+  table: {
+    id: string;
+    name: string;
+    status: string;
+    branchId: string | null;
+    guestEmail?: string | null;
+  };
   dineInPaymentTiming: 'ON_LEAVE' | 'BEFORE_KITCHEN';
   unpaidTotal: number;
+  billTotal: number;
   canRequestBill: boolean;
+  staffRequestOpen: boolean;
+  billRequestOpen: boolean;
   orders: SessionOrder[];
   requests: SessionRequest[];
 };
@@ -49,6 +60,7 @@ type Props = {
   branchId: string;
   tableId: string;
   tab: TableHubTab;
+  requireAuth?: boolean;
   onTabChange: (tab: TableHubTab) => void;
   onOrderMore: () => void;
   children: React.ReactNode;
@@ -89,7 +101,16 @@ function statusTone(status: TableOrderDisplayStatus): string {
   }
 }
 
-/** When `enabled`, shows Menu | Ordering | Services chrome; otherwise passthrough. */
+function tableLabel(
+  name: string | undefined,
+  t: (key: string) => string
+): string {
+  const raw = name?.trim() ?? '';
+  if (!raw) return '';
+  return /^(table|mesa)\b/i.test(raw) ? raw : `${t('table')} ${raw}`;
+}
+
+/** When `enabled`, shows the 4-option table home; otherwise passthrough. */
 export function KioskTableHubGate({
   enabled,
   ...props
@@ -103,6 +124,7 @@ export function KioskTableHub({
   branchId,
   tableId,
   tab,
+  requireAuth = false,
   onTabChange,
   onOrderMore,
   children,
@@ -110,7 +132,9 @@ export function KioskTableHub({
   const { t } = useTranslation();
   const [session, setSession] = useState<TableSessionData | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sending, setSending] = useState<'SERVICE' | 'BILL' | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [sendingStaff, setSendingStaff] = useState(false);
+  const [staffSubmitted, setStaffSubmitted] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
 
   const loadSession = useCallback(async () => {
@@ -122,27 +146,40 @@ export function KioskTableHub({
         tableId,
         branchId,
       });
+      if (requireAuth) qs.set('auth', '1');
       const res = await fetch(`/api/kiosk/table-session?${qs.toString()}`);
       const body = (await res.json().catch(() => ({}))) as {
         data?: TableSessionData;
+        error?: string;
       };
-      if (res.ok && body.data) setSession(body.data);
+      if (!res.ok) {
+        setAccessError(
+          typeof body.error === 'string'
+            ? body.error
+            : t('kiosk.tableHub.accessDenied')
+        );
+        return;
+      }
+      setAccessError(null);
+      if (body.data) {
+        setSession(body.data);
+        if (body.data.staffRequestOpen) setStaffSubmitted(true);
+      }
     } catch {
       // ignore poll errors
     } finally {
       setLoading(false);
     }
-  }, [slug, branchId, tableId]);
+  }, [slug, branchId, tableId, requireAuth, t]);
 
   useEffect(() => {
-    if (tab === 'menu') return;
     void loadSession();
-    const id = window.setInterval(() => void loadSession(), 8000);
+    const id = window.setInterval(() => void loadSession(), 6000);
     return () => window.clearInterval(id);
-  }, [tab, loadSession]);
+  }, [loadSession]);
 
   const sendRequest = async (type: 'SERVICE' | 'BILL') => {
-    setSending(type);
+    if (type === 'SERVICE') setSendingStaff(true);
     setFlash(null);
     try {
       const res = await fetch('/api/kiosk/table-service-request', {
@@ -153,6 +190,7 @@ export function KioskTableHub({
           tableId,
           branchId,
           type,
+          requireAuth,
           message: type === 'SERVICE' ? 'Staff needed' : undefined,
         }),
       });
@@ -166,211 +204,316 @@ export function KioskTableHub({
             ? body.error
             : t('kiosk.tableHub.requestFailed')
         );
-        return;
+        return false;
       }
-      setFlash(
-        body.data?.alreadyOpen
-          ? t('kiosk.tableHub.requestAlreadyOpen')
-          : t('kiosk.tableHub.requestSent')
-      );
+      if (type === 'SERVICE') setStaffSubmitted(true);
       await loadSession();
+      return true;
     } catch {
       setFlash(t('kiosk.tableHub.requestFailed'));
+      return false;
     } finally {
-      setSending(null);
+      setSendingStaff(false);
     }
   };
 
-  const showMenu = tab === 'menu';
+  const activeOrders = (session?.orders ?? []).filter(
+    (o) => o.displayStatus !== 'canceled'
+  );
+
+  if (accessError) {
+    return (
+      <div className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-base font-semibold text-[#0f172a]">
+          {t('kiosk.tableHub.accessDeniedTitle')}
+        </p>
+        <p className="text-sm text-[#64748b]">{accessError}</p>
+      </div>
+    );
+  }
+
+  if (tab === 'menu') {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="border-b border-[#e2e8f0] bg-white px-4 py-2">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#475569] hover:text-[#0f172a]"
+            onClick={() => onTabChange('home')}
+          >
+            <IconArrowLeft className="size-4" />
+            {t('kiosk.tableHub.backToHome')}
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">{children}</div>
+      </div>
+    );
+  }
+
+  const homeButtonClass =
+    'flex h-28 w-full flex-col items-start justify-between rounded-2xl border border-[#e2e8f0] bg-white p-4 text-left shadow-sm transition hover:border-primary/40 hover:shadow-md';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn('min-h-0 flex-1', !showMenu && 'overflow-y-auto')}>
-        {showMenu ? (
-          children
-        ) : tab === 'ordering' ? (
-          <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-24">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-[#0f172a]">
-                {t('kiosk.tableHub.orderingTitle')}
-              </h2>
-              <Button type="button" size="sm" onClick={onOrderMore}>
-                {t('kiosk.tableHub.orderMore')}
-              </Button>
-            </div>
-            {session?.table?.name ? (
-              <p className="text-sm text-[#64748b]">
-                {/^(table|mesa)\b/i.test(session.table.name.trim())
-                  ? session.table.name
-                  : `${t('table')} ${session.table.name}`}
-                {session.unpaidTotal > 0
-                  ? ` · ${t('kiosk.tableHub.due')}: ${session.unpaidTotal.toFixed(2)}`
-                  : ''}
-              </p>
-            ) : null}
-            {loading && !session ? (
-              <p className="text-sm text-[#64748b]">{t('loading')}</p>
-            ) : null}
-            {(session?.orders ?? []).length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
-                {t('kiosk.tableHub.noOrders')}
-              </p>
-            ) : (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {tab !== 'home' ? (
+        <div className="border-b border-[#e2e8f0] bg-white px-4 py-2">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#475569] hover:text-[#0f172a]"
+            onClick={() => onTabChange('home')}
+          >
+            <IconArrowLeft className="size-4" />
+            {t('kiosk.tableHub.backToHome')}
+          </button>
+        </div>
+      ) : null}
+
+      {tab === 'home' ? (
+        <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-10">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-[#64748b]">
+              {tableLabel(session?.table?.name, t) || t('table')}
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-[#0f172a]">
+              {t('kiosk.tableHub.homeTitle')}
+            </h1>
+            <p className="mt-1 text-sm text-[#64748b]">
+              {t('kiosk.tableHub.homeSubtitle')}
+            </p>
+          </div>
+
+          {flash ? (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+              {flash}
+            </p>
+          ) : null}
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              className={homeButtonClass}
+              onClick={() => {
+                onTabChange('menu');
+                onOrderMore();
+              }}
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <IconPlus className="size-5" />
+              </span>
+              <span className="text-sm font-semibold text-[#0f172a]">
+                {t('kiosk.tableHub.newOrder')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={homeButtonClass}
+              onClick={() => onTabChange('track')}
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+                <IconClipboardList className="size-5" />
+              </span>
+              <span className="text-sm font-semibold text-[#0f172a]">
+                {t('kiosk.tableHub.trackOrder')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={cn(
+                homeButtonClass,
+                staffSubmitted && 'border-emerald-200 bg-emerald-50'
+              )}
+              disabled={sendingStaff}
+              onClick={() => void sendRequest('SERVICE')}
+            >
+              <span
+                className={cn(
+                  'flex size-10 items-center justify-center rounded-xl',
+                  staffSubmitted
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-amber-50 text-amber-700'
+                )}
+              >
+                {staffSubmitted ? (
+                  <IconCheck className="size-5" />
+                ) : (
+                  <IconBell className="size-5" />
+                )}
+              </span>
+              <span className="text-sm font-semibold text-[#0f172a]">
+                {sendingStaff
+                  ? t('kiosk.tableHub.sending')
+                  : staffSubmitted
+                    ? t('kiosk.tableHub.staffRequestSubmitted')
+                    : t('kiosk.tableHub.staffRequest')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={homeButtonClass}
+              onClick={() => {
+                onTabChange('bill');
+                if (
+                  session?.dineInPaymentTiming === 'ON_LEAVE' &&
+                  (session.unpaidTotal ?? 0) > 0
+                ) {
+                  void sendRequest('BILL');
+                }
+              }}
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
+                <IconReceipt className="size-5" />
+              </span>
+              <span className="text-sm font-semibold text-[#0f172a]">
+                {t('kiosk.tableHub.billRequest')}
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : tab === 'track' ? (
+        <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-10">
+          <h2 className="text-lg font-semibold text-[#0f172a]">
+            {t('kiosk.tableHub.trackOrder')}
+          </h2>
+          {loading && !session ? (
+            <p className="text-sm text-[#64748b]">{t('loading')}</p>
+          ) : null}
+          {activeOrders.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
+              {t('kiosk.tableHub.noOrders')}
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {activeOrders.map((o) => (
+                <li
+                  key={o.id}
+                  className="rounded-xl border border-[#e2e8f0] bg-white p-3 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-medium text-[#0f172a]">
+                        #{o.shortOrderId}
+                        {o.ticketNumber != null
+                          ? ` · ${t('ticket')} ${o.ticketNumber}`
+                          : ''}
+                      </p>
+                      <p className="text-xs text-[#64748b]">
+                        {o.itemCount} {t('kiosk.tableHub.items')} ·{' '}
+                        {o.total.toFixed(2)}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+                        statusTone(o.displayStatus)
+                      )}
+                    >
+                      {statusLabel(o.displayStatus, t)}
+                    </span>
+                  </div>
+                  <ul className="mt-2 space-y-0.5 text-sm text-[#475569]">
+                    {o.items.slice(0, 6).map((it, i) => (
+                      <li key={`${o.id}-${i}`}>
+                        {it.quantity}× {it.name}
+                      </li>
+                    ))}
+                    {o.items.length > 6 ? (
+                      <li className="text-xs text-[#94a3b8]">
+                        +{o.items.length - 6}
+                      </li>
+                    ) : null}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-10">
+          <h2 className="text-lg font-semibold text-[#0f172a]">
+            {t('kiosk.tableHub.billTitle')}
+          </h2>
+          <p className="text-sm text-[#64748b]">
+            {tableLabel(session?.table?.name, t)}
+            {session?.dineInPaymentTiming === 'ON_LEAVE'
+              ? ` · ${t('kiosk.tableHub.payAfterHint')}`
+              : ` · ${t('kiosk.tableHub.payBeforeHint')}`}
+          </p>
+          {activeOrders.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
+              {t('kiosk.tableHub.billEmpty')}
+            </p>
+          ) : (
+            <>
               <ul className="space-y-3">
-                {session!.orders.map((o) => (
+                {activeOrders.map((o) => (
                   <li
                     key={o.id}
                     className="rounded-xl border border-[#e2e8f0] bg-white p-3 shadow-sm"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-medium text-[#0f172a]">
-                          #{o.shortOrderId}
-                          {o.ticketNumber != null
-                            ? ` · ${t('ticket')} ${o.ticketNumber}`
-                            : ''}
-                        </p>
-                        <p className="text-xs text-[#64748b]">
-                          {o.itemCount} {t('kiosk.tableHub.items')} ·{' '}
-                          {o.total.toFixed(2)}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-                          statusTone(o.displayStatus)
-                        )}
-                      >
-                        {statusLabel(o.displayStatus, t)}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-[#0f172a]">
+                        #{o.shortOrderId}
+                      </p>
+                      <p className="text-sm font-semibold tabular-nums">
+                        {o.total.toFixed(2)}
+                      </p>
                     </div>
-                    <ul className="mt-2 space-y-0.5 text-sm text-[#475569]">
-                      {o.items.slice(0, 4).map((it, i) => (
-                        <li key={`${o.id}-${i}`}>
-                          {it.quantity}× {it.name}
+                    <ul className="mt-2 space-y-1 text-sm text-[#475569]">
+                      {o.items.map((it, i) => (
+                        <li
+                          key={`${o.id}-bill-${i}`}
+                          className="flex justify-between gap-2"
+                        >
+                          <span>
+                            {it.quantity}× {it.name}
+                          </span>
+                          {it.unitPrice != null ? (
+                            <span className="tabular-nums text-[#64748b]">
+                              {(it.unitPrice * it.quantity).toFixed(2)}
+                            </span>
+                          ) : null}
                         </li>
                       ))}
-                      {o.items.length > 4 ? (
-                        <li className="text-xs text-[#94a3b8]">
-                          +{o.items.length - 4}
-                        </li>
-                      ) : null}
                     </ul>
+                    <p className="mt-2 text-xs text-[#94a3b8]">
+                      {String(o.paymentStatus).toLowerCase() === 'pending' ||
+                      String(o.paymentStatus).toLowerCase() === 'pedding'
+                        ? t('kiosk.tableHub.unpaid')
+                        : t('paid')}
+                    </p>
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
-        ) : (
-          <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-24">
-            <h2 className="text-lg font-semibold text-[#0f172a]">
-              {t('kiosk.tableHub.servicesTitle')}
-            </h2>
-            <p className="text-sm text-[#64748b]">
-              {t('kiosk.tableHub.servicesSubtitle')}
-            </p>
-            {flash ? (
-              <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-                {flash}
-              </p>
-            ) : null}
-            <Button
-              type="button"
-              className="h-14 w-full justify-start gap-3 text-base"
-              disabled={sending != null}
-              onClick={() => void sendRequest('SERVICE')}
-            >
-              <IconBell className="size-5" />
-              {sending === 'SERVICE'
-                ? t('kiosk.tableHub.sending')
-                : t('kiosk.tableHub.callStaff')}
-            </Button>
-            {session?.canRequestBill ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-14 w-full justify-start gap-3 text-base"
-                disabled={sending != null}
-                onClick={() => void sendRequest('BILL')}
-              >
-                <IconReceipt className="size-5" />
-                {sending === 'BILL'
-                  ? t('kiosk.tableHub.sending')
-                  : t('kiosk.tableHub.requestBill')}
-              </Button>
-            ) : (
-              <p className="text-xs text-[#94a3b8]">
-                {session?.dineInPaymentTiming === 'BEFORE_KITCHEN'
-                  ? t('kiosk.tableHub.billNotNeededPayBefore')
-                  : t('kiosk.tableHub.billNothingDue')}
-              </p>
-            )}
-            {(session?.requests ?? []).length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-[#64748b]">
-                  {t('kiosk.tableHub.openRequests')}
-                </p>
-                <ul className="space-y-2">
-                  {session!.requests.map((r) => (
-                    <li
-                      key={r.id}
-                      className="rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-sm"
-                    >
-                      {r.type === 'BILL'
-                        ? t('kiosk.tableHub.requestBill')
-                        : r.message || t('kiosk.tableHub.callStaff')}{' '}
-                      <span className="text-[#94a3b8]">· {r.status}</span>
-                    </li>
-                  ))}
-                </ul>
+              <div className="rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between text-sm text-[#64748b]">
+                  <span>{t('kiosk.tableHub.billTotal')}</span>
+                  <span className="text-lg font-bold tabular-nums text-[#0f172a]">
+                    {(session?.billTotal ?? 0).toFixed(2)}
+                  </span>
+                </div>
+                {(session?.unpaidTotal ?? 0) > 0 ? (
+                  <div className="mt-2 flex items-center justify-between text-sm">
+                    <span className="text-[#64748b]">{t('kiosk.tableHub.due')}</span>
+                    <span className="font-semibold tabular-nums text-[#0f172a]">
+                      {session!.unpaidTotal.toFixed(2)}
+                    </span>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        )}
-      </div>
-
-      <nav className="sticky bottom-0 z-40 border-t border-[#e2e8f0] bg-white/95 px-2 py-2 backdrop-blur">
-        <div className="mx-auto grid max-w-lg grid-cols-3 gap-1">
-          {(
-            [
-              {
-                id: 'menu' as const,
-                label: t('kiosk.tableHub.tabMenu'),
-                icon: IconToolsKitchen2,
-              },
-              {
-                id: 'ordering' as const,
-                label: t('kiosk.tableHub.tabOrdering'),
-                icon: IconClipboardList,
-              },
-              {
-                id: 'services' as const,
-                label: t('kiosk.tableHub.tabServices'),
-                icon: IconBell,
-              },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={cn(
-                  'flex flex-col items-center gap-0.5 rounded-xl px-2 py-2 text-xs font-medium transition',
-                  active
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-[#64748b] hover:bg-slate-50'
-                )}
-                onClick={() => onTabChange(item.id)}
-              >
-                <Icon className="size-5" />
-                {item.label}
-              </button>
-            );
-          })}
+            </>
+          )}
+          <Button
+            type="button"
+            className="w-full"
+            onClick={() => onTabChange('home')}
+          >
+            {t('kiosk.tableHub.backToHome')}
+          </Button>
         </div>
-      </nav>
+      )}
     </div>
   );
 }

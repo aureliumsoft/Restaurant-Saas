@@ -130,10 +130,7 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
       ),
       bi('2 branches', '2 sucursales'),
       bi('3 users & 3 roles per branch', '3 usuarios y 3 roles por sucursal'),
-      bi(
-        'Multiple online payment methods, including Bizum',
-        'Varios métodos de pago online, incluido Bizum'
-      ),
+      bi('1 online payment method', '1 método de pago online'),
       bi('Delivery on POS; KDS included', 'Delivery en TPV; KDS incluido'),
     ],
   },
@@ -162,8 +159,8 @@ export const SUBSCRIPTION_CATALOG_SEED: CatalogSeed[] = [
       bi('5 branches', '5 sucursales'),
       bi('5 users & 5 roles per branch', '5 usuarios y 5 roles por sucursal'),
       bi(
-        'Multiple online payment methods, including Bizum; terminal still upgrade',
-        'Varios métodos de pago online, incluido Bizum; el datáfono sigue siendo mejora'
+        '1 online payment method; terminal still upgrade',
+        '1 pago online; terminal sigue siendo mejora'
       ),
     ],
   },

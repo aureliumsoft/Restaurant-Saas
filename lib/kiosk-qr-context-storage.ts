@@ -57,3 +57,39 @@ export function clearKioskQrContext(slug: string, branchId: string) {
     // ignore
   }
 }
+
+function tableVisitKey(slug: string, tableId: string) {
+  return `foodluk-qr-table-visit:${slug}:${tableId}`;
+}
+
+/** True after this browser already finished the first QR login → menu visit. */
+export function hasKioskQrTableVisit(
+  slug: string,
+  ...tableIds: Array<string | null | undefined>
+): boolean {
+  if (typeof window === 'undefined' || !slug.trim()) return false;
+  try {
+    return tableIds.some((tableId) => {
+      const id = tableId?.trim();
+      if (!id) return false;
+      return localStorage.getItem(tableVisitKey(slug, id)) === '1';
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function markKioskQrTableVisit(
+  slug: string,
+  ...tableIds: Array<string | null | undefined>
+) {
+  if (typeof window === 'undefined' || !slug.trim()) return;
+  try {
+    for (const tableId of tableIds) {
+      const id = tableId?.trim();
+      if (id) localStorage.setItem(tableVisitKey(slug, id), '1');
+    }
+  } catch {
+    // ignore quota / private mode
+  }
+}

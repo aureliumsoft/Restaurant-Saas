@@ -109,10 +109,6 @@ export function fakeRestaurantComplete() {
     createdAt: new Date(),
     updatedAt: faker.date.anytime(),
     customerPaymentProvider: CustomerPaymentProvider.NONE,
-    paypalPaymentsEnabled: false,
-    stripePaymentsEnabled: false,
-    walletPaymentsEnabled: false,
-    bizumPaymentsEnabled: false,
   };
 }
 export function fakeMenuQrVisit() {
@@ -207,29 +203,6 @@ export function fakeRestaurantJazzCashCredentialsComplete() {
     updatedAt: faker.date.anytime(),
   };
 }
-export function fakeRestaurantBizumCredentials() {
-  return {
-    merchantCode: faker.lorem.words(5),
-    terminal: faker.lorem.words(5),
-    secretKeyEnc: faker.lorem.words(5),
-    lastVerifiedAt: undefined,
-    updatedAt: faker.date.anytime(),
-  };
-}
-export function fakeRestaurantBizumCredentialsComplete() {
-  return {
-    id: faker.string.uuid(),
-    restaurantId: faker.string.uuid(),
-    merchantCode: faker.lorem.words(5),
-    terminal: faker.lorem.words(5),
-    secretKeyEnc: faker.lorem.words(5),
-    mode: 'test',
-    isVerified: false,
-    lastVerifiedAt: undefined,
-    createdAt: new Date(),
-    updatedAt: faker.date.anytime(),
-  };
-}
 export function fakeRestaurantEasypaisaCredentials() {
   return {
     storeId: faker.lorem.words(5),
@@ -289,6 +262,8 @@ export function fakeRestaurantPayPalIntegrationComplete() {
 export function fakeDiningTable() {
   return {
     name: faker.person.fullName(),
+    guestEmail: undefined,
+    guestAccountId: undefined,
     updatedAt: faker.date.anytime(),
   };
 }
@@ -301,6 +276,8 @@ export function fakeDiningTableComplete() {
     sortOrder: 0,
     shape: DiningTableShape.SQUARE,
     status: DiningTableStatus.AVAILABLE,
+    guestEmail: undefined,
+    guestAccountId: undefined,
     gridRow: 0,
     gridCol: 0,
     gridRowSpan: 1,

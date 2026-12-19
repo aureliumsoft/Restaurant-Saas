@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { validateBranchForRestaurant } from '@/lib/branch/branch-scope';
 import { buildKitchenTicketItemRows } from '@/lib/kitchen-ticket-items';
 import { getCustomerAccountSession } from '@/lib/customer-auth/session';
-import { readTrustedIntentCustomer } from '@/lib/internal-order-fulfillment';
+import { bindOrAssertTableGuest } from '@/lib/dining-table-guest';
 import { findDiningTableForBranch } from '@/lib/dining-tables-query';
 import { markDiningTableReserved } from '@/lib/dining-table-status';
 import { db } from '@/lib/db';
@@ -195,8 +195,7 @@ export async function POST(req: NextRequest) {
   }
 
   const customerSession = mobileTableQr
-    ? (await getCustomerAccountSession(req, { restaurantId: restaurant.id })) ??
-      (await readTrustedIntentCustomer(req, restaurant.id))
+    ? await getCustomerAccountSession(req, { restaurantId: restaurant.id })
     : null;
 
   if (mobileTableQr && !customerSession) {
@@ -296,10 +295,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Selected table not found' }, { status: 400 });
     }
     if (table.status === 'RESERVED') {
-      return NextResponse.json(
-        { error: 'That table is already reserved. Choose an available table.' },
-        { status: 409 }
-      );
+      if (mobileTableQr && customerSession) {
+        const bound = await bindOrAssertTableGuest(db, {
+          diningTableId: table.id,
+          accountId: customerSession.accountId,
+          email: customerSession.email,
+        });
+        if (!bound.ok) {
+          return NextResponse.json(
+            { error: bound.error },
+            { status: bound.status }
+          );
+        }
+      } else {
+        return NextResponse.json(
+          { error: 'That table is already reserved. Choose an available table.' },
+          { status: 409 }
+        );
+      }
+    } else if (mobileTableQr && customerSession) {
+      const bound = await bindOrAssertTableGuest(db, {
+        diningTableId: table.id,
+        accountId: customerSession.accountId,
+        email: customerSession.email,
+      });
+      if (!bound.ok) {
+        return NextResponse.json(
+          { error: bound.error },
+          { status: bound.status }
+        );
+      }
     }
     selectedTableId = table.id;
     selectedTableName = table.name;
@@ -563,6 +588,13 @@ export async function POST(req: NextRequest) {
         throw new Error('Failed to create order after ticket retries');
       }
 
+      if (customerSession?.accountId) {
+        await tx.order.update({
+          where: { id: order.id },
+          data: { customerAccountId: customerSession.accountId },
+        });
+      }
+
       await consumeIngredientsForOrder(tx, {
         restaurantId: restaurant.id,
         branchId: order.branchId,
@@ -577,6 +609,16 @@ export async function POST(req: NextRequest) {
 
       if (selectedTableId) {
         await markDiningTableReserved(tx, selectedTableId);
+        if (mobileTableQr && customerSession) {
+          const bound = await bindOrAssertTableGuest(tx, {
+            diningTableId: selectedTableId,
+            accountId: customerSession.accountId,
+            email: customerSession.email,
+          });
+          if (!bound.ok) {
+            throw new Error(bound.error);
+          }
+        }
       }
 
       return { order, ticketNumber, isTableOpenCheck };

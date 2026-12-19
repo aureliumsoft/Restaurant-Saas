@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Menu suggestions</title>
+<style>
+  :root {
+    --ink: #f5f5f7; --muted: rgba(255,255,255,.62); --peach: #0a84ff; --peach-ink: #fff; --green: #32d74b; --danger: #ff453a;
+    --glass: rgba(255,255,255,.14); --glass-2: rgba(255,255,255,.08); --line: rgba(255,255,255,.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; color: var(--ink);
+    background:
+      radial-gradient(900px 480px at 8% -10%, rgba(108,123,255,.45), transparent 55%),
+      radial-gradient(720px 420px at 100% 0%, rgba(255,138,91,.28), transparent 50%),
+      #16161a;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  html, body, .items, .guest, .board, .menu-pop {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  html::-webkit-scrollbar, body::-webkit-scrollbar,
+  .items::-webkit-scrollbar, .guest::-webkit-scrollbar,
+  .board::-webkit-scrollbar, .menu-pop::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  .app { height: 100vh; display: flex; flex-direction: column; }
+  .nav { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .filter-menu { width: 190px; flex: none; }
+  .brand { font-weight: 650; letter-spacing: -.02em; font-size: 15px; }
+  .pill { border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 10px; }
+  .pill.on { background: rgba(255,255,255,.16); color: #fff; }
+  .workspace { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 16px; align-items: start; padding: 16px 18px 28px; }
+  .pick { display: flex; gap: 8px; margin-bottom: 12px; }
+  #find, .num, .opt, .menu-btn {
+    background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; color: #f5f5f7;
+    backdrop-filter: blur(20px);
+  }
+  #find { width: auto; flex: 1; min-width: 160px; max-width: 360px; }
+  .pick-menu { width: min(420px, 36vw); flex: none; margin-left: auto; }
+  .menu { position: relative; }
+  .menu-btn {
+    width: 100%; text-align: left; padding-right: 28px; position: relative;
+  }
+  .menu-btn:after {
+    content: ""; position: absolute; right: 12px; top: 50%;
+    width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: translateY(-70%) rotate(45deg); opacity: .7;
+  }
+  .menu-pop {
+    position: fixed; z-index: 30; max-height: 360px; overflow: auto;
+    background: #2c2c2e; color: #f5f5f7;
+    border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 6px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.45);
+  }
+  .menu-pop[hidden] { display: none; }
+  .menu-label { padding: 8px 8px 2px; color: rgba(255,255,255,.55); font-size: 11px; }
+  .menu-opt {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent;
+    color: #f5f5f7; border-radius: 8px; padding: 7px 8px;
+  }
+  .menu-opt.on, .menu-opt:hover { background: #0a84ff; color: #fff; }
+  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+  .sub { margin: 6px 0 0; color: var(--muted); }
+  .sec { margin-top: 20px; }
+  .sec-h { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 10px; }
+  .sec-h h2 { margin: 0; font-size: 15px; }
+  .sec-h p, .note, .meta { margin: 0; color: var(--muted); font-size: 12px; }
+  .board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+  .col {
+    width: 280px; flex: none; padding: 16px;
+    background: var(--glass); border: 1px solid var(--line); border-radius: 28px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.22);
+    backdrop-filter: blur(28px) saturate(1.5);
+  }
+  .col.over { outline: 1px solid var(--peach); }
+  .col-top { display: flex; gap: 6px; align-items: center; }
+  .grip { width: 26px; height: 26px; border: 0; background: transparent; color: #6d7b99; cursor: grab; }
+  .sname, .opt { flex: 1; min-width: 0; background: transparent; border: 0; font-weight: 650; padding: 2px 0; }
+  .sname:focus { outline: none; }
+  .x, .mini { border: 0; background: transparent; color: #6d7b99; }
+  .x:hover, .mini:hover { color: var(--danger); }
+  .from { width: 100%; margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .chip { border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--muted); border-radius: 7px; padding: 3px 8px; font-size: 12px; }
+  .chip.on { background: var(--peach); color: #fff; border-color: transparent; font-weight: 620; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--peach); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .grid2 label, .size-row { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+  .num { width: 100%; padding: 6px 8px; }
+  .check { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .items { display: grid; gap: 4px; max-height: 240px; overflow: auto; margin-top: 8px; }
+  .item { display: flex; align-items: center; gap: 6px; background: var(--glass-2); border: 1px solid transparent; border-radius: 14px; padding: 8px 10px; }
+  .item.on { border-color: var(--peach); }
+  .nm { flex: 1; min-width: 0; background: transparent; border: 0; color: inherit; text-align: left; padding: 0; }
+  .pr { color: var(--muted); font-size: 12px; }
+  .def { color: var(--green); font-size: 11px; }
+  .tag { border: 0; background: transparent; color: var(--muted); font-size: 11px; }
+  .tag.on { color: var(--green); }
+  .restore, .add, .link { border: 0; background: transparent; color: var(--peach); }
+  .add { width: 200px; flex: none; min-height: 160px; border: 1px dashed rgba(255,255,255,.35); border-radius: 28px; font-weight: 620; background: rgba(255,255,255,.06); }
+  .guest {
+    position: sticky; top: 0; max-height: calc(100vh - 82px); overflow: hidden;
+    display: flex; flex-direction: column;
+    background: #fff; color: #1f1f2e; border: 1px solid #ececec; border-radius: 16px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.22);
+  }
+  .pv-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px 12px; }
+  .pv-name { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .pv-desc { margin: 8px 0 0; color: #5c5c6a; font-size: 13px; }
+  .pv-h { margin: 22px 0 14px; font-size: 21px; font-weight: 700; }
+  .pv-card { overflow: hidden; border-radius: 10px; margin-bottom: 16px; }
+  .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #f4f4f4; padding: 12px 15px; }
+  .pv-head span:first-child { font-size: 14px; font-weight: 650; }
+  .pv-req, .pv-opt { font-size: 14px; font-weight: 400; color: #1f1f2e; }
+  .pv-opt { color: rgba(31,31,46,.7); }
+  .pv-count { margin: 0; padding: 6px 15px 0; color: #757575; font-size: 12px; }
+  .pv-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 50px; padding: 0 15px; border: 0; background: transparent; color: inherit; text-align: left; }
+  .pv-row:hover { background: #fafafa; }
+  .pv-note {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 12px 15px; border: 0; border-top: 1px solid #f4f4f4;
+    background: transparent; color: inherit; text-align: left;
+  }
+  .pv-note .pv-optname { flex: 1; }
+  .pv-box {
+    width: 20px; height: 20px; border-radius: 4px; border: 1px solid #d4d4d8;
+    display: flex; align-items: center; justify-content: center; flex: none;
+    font-size: 12px; color: #fff;
+  }
+  .pv-box.on { background: #1f1f2e; border-color: #1f1f2e; }
+  .pv-note:disabled { opacity: .45; }
+  .pv-placeholder { color: #757575; font-size: 12px; }
+  .pv-chosen { font-size: 14px; font-weight: 650; text-transform: uppercase; }
+  .pv-chev { width: 8px; height: 8px; border-right: 2px solid #f5d76e; border-bottom: 2px solid #f5d76e; transform: rotate(45deg); flex: none; }
+  .pv-foot { display: flex; align-items: center; gap: 12px; border-top: 1px solid #f0f0f0; padding: 10px 16px; background: #fff; }
+  .pv-step { width: 24px; height: 24px; border-radius: 3px; border: 0; background: #fff; color: #1f1f2e; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .pv-step.plus { background: #f5d76e; }
+  .pv-qty { min-width: 1.5rem; text-align: center; font-size: 14px; font-weight: 700; }
+  .pv-add { flex: 1; height: 50px; border: 0; border-radius: 8px; background: #f5d76e; color: #1f1f2e; font-weight: 700; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; }
+  .pv-add:disabled { opacity: .6; }
+  .pv-mask { position: absolute; inset: 0; z-index: 5; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
+  .pv-sheet { width: 100%; max-height: 78%; overflow: auto; background: #fff; border-radius: 16px 16px 0 0; padding: 12px 12px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .pv-grab { width: 40px; height: 6px; border-radius: 99px; background: #e4e4e7; margin: 0 auto 10px; }
+  .pv-sheet h3 { margin: 0; font-size: 16px; }
+  .pv-sheet .subline { margin: 4px 0 8px; color: #757575; font-size: 12px; }
+  .pv-optrow { display: flex; align-items: center; gap: 10px; padding: 8px 4px; }
+  .pv-optname { margin: 0; font-size: 14px; font-weight: 650; text-transform: uppercase; }
+  .pv-optprice { margin: 2px 0 0; color: #757575; font-size: 12px; }
+  .pv-plus { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 8px; background: #1f1f2e; color: #fff; font-size: 18px; }
+  .pv-plus.on { background: #f5d76e; color: #1f1f2e; }
+  .pv-q { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .pv-q button { width: 36px; height: 36px; border-radius: 8px; border: 1px solid #e5e7eb; background: #fff; font-weight: 700; }
+  .pv-q .up { border: 0; background: #1f1f2e; color: #fff; }
+  .pv-done { width: 100%; height: 44px; margin-top: 8px; border: 0; border-radius: 12px; background: #f5d76e; color: #1f1f2e; font-weight: 700; }
+  .pv-done:disabled { opacity: .6; }
+  .gblock { margin-bottom: 12px; }
+  .gblock h3 { margin: 0 0 6px; font-size: 13px; }
+  .gblock h3 span { color: var(--muted); font-weight: 450; }
+  .gitem, .qrow { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: var(--glass-2); border: 1px solid transparent; border-radius: 14px; padding: 8px 10px; color: inherit; margin-bottom: 4px; }
+  .gitem.on { border-color: var(--peach); background: rgba(10,132,255,.16); }
+  .qbtn { width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: var(--ink); }
+  .warn { color: var(--peach); font-size: 12px; margin: 0 0 6px; }
+  .cta { width: 100%; border: 0; border-radius: 16px; padding: 11px; background: var(--peach); color: #fff; font-weight: 650; }
+  .cta:disabled { opacity: .45; }
+  .toast { position: fixed; right: 16px; bottom: 16px; background: var(--peach); color: var(--peach-ink); padding: 10px 14px; border-radius: 12px; font-weight: 650; display: none; }
+  .toast.on { display: block; }
+  .empty { color: var(--muted); padding: 8px 0; }
+  @media (max-width: 980px) { .workspace { grid-template-columns: 1fr; } .guest { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="nav">
+    <div class="brand">foodluk</div>
+    <input id="find" placeholder="Search items or a menu" aria-label="Search items or a menu" />
+    <div class="menu filter-menu" data-menu-home="filter">
+      <button type="button" class="menu-btn" id="filterBtn" data-open-menu="filter">All items</button>
+      <div class="menu-pop" id="filterPop" hidden></div>
+    </div>
+    <div class="menu pick-menu" data-menu-home="item">
+      <button type="button" class="menu-btn" id="itemBtn" data-open-menu="item" aria-label="Item"></button>
+      <div class="menu-pop" id="itemPop" hidden></div>
+    </div>
+  </header>
+  <div class="workspace">
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="sub"></p>
+      <div id="boards"></div>
+    </div>
+    <aside class="guest" id="guest"></aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="catalog.js"></script>
+<script>
+const euro = (n) => (Math.round(n * 100) / 100).toFixed(2).replace(".", ",") + " €";
+const GRIP = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="M4 2h2v2H4zm4 0h2v2H8zM4 6h2v2H4zm4 0h2v2H8zM4 10h2v2H4zm4 0h2v2H8z"/></svg>`;
+const MODES = [["one", "Must pick one"], ["opt", "May pick one"], ["check", "Checkboxes"], ["qty", "Quantity"]];
+const PLACES = [["item", "On the item"], ["deal", "As a deal"], ["cart", "In the cart"]];
+
+let current = null;
+let sizeName = "";
+let nestedSize = {};
+let picks = {};
+let drag = null;
+let picker = null;
+let orderQty = 1;
+let smartFilter = "";
+let previewAnchor = "";
+let seq = 1;
+
+function itemById(id) { return CATALOG.items.find((item) => item.id === id); }
+function poolOf(group) { return CATALOG.pools[group.pool] || { name: "Choice", items: [] }; }
+function visible(group) {
+  return poolOf(group).items.filter((item) => !group.hidden.includes(item.name));
+}
+function modeOf(group) {
+  if (group.selection === "SINGLE") return group.required ? "one" : "opt";
+  return group.mode === "QUANTITY" ? "qty" : "check";
+}
+function applyMode(group, mode) {
+  if (mode === "one" || mode === "opt") {
+    group.selection = "SINGLE";
+    group.mode = "CHECKBOX";
+    group.required = mode === "one";
+    group.min = mode === "one" ? 1 : 0;
+    group.max = 1;
+    const bag = picks[group.key] || {};
+    const first = Object.keys(bag).find((name) => bag[name] > 0);
+    if (first) picks[group.key] = { [first]: 1 };
+  } else {
+    group.selection = "MULTIPLE";
+    group.mode = mode === "qty" ? "QUANTITY" : "CHECKBOX";
+    group.required = false;
+    group.min = 0;
+    if (!group.max || group.max <= 1) group.max = mode === "qty" ? 10 : 3;
+  }
+}
+function childOf(group) {
+  return group.productId ? itemById(group.productId) : null;
+}
+function nestedItems() {
+  const out = [];
+  current.groups.forEach((group) => {
+    const child = childOf(group);
+    if (child && (child.groups.length || child.vars.length || child.prefs.length) && !out.some((row) => row.id === child.id)) out.push(child);
+  });
+  return out;
+}
+function blankGroup() {
+  const pool = Object.keys(CATALOG.pools)[0];
+  return {
+    key: "n" + (seq++), name: CATALOG.pools[pool].name, pool, source: "CATEGORY", productId: null,
+    selection: "SINGLE", mode: "CHECKBOX", required: false, min: 0, max: 1, free: null,
+    discount: null, extra: null, default: "", limits: [], useVarPrice: false, includeVarPrice: true,
+    hidden: [], freeItems: [], place: "item"
+  };
+}
+function load(id) {
+  current = itemById(id);
+  sizeName = current.vars[0]?.name || "";
+  nestedSize = {};
+  picks = {};
+  current.groups.forEach((group, index) => { if (!group.key) group.key = "g" + index; seed(group); });
+  current.prefs.forEach((pref, index) => { if (!pref.key) pref.key = "p" + index; picks[pref.key] = {}; });
+  nestedItems().forEach((child) => {
+    nestedSize[child.id] = child.vars[0]?.name || "";
+    child.groups.forEach((group, index) => { if (!group.key) group.key = "c" + index + child.id.slice(0, 4); seed(group); });
+    child.prefs.forEach((pref, index) => { if (!pref.key) pref.key = "cp" + index + child.id.slice(0, 4); picks[pref.key] = {}; });
+  });
+  document.getElementById("title").textContent = current.name;
+  picker = null;
+  orderQty = 1;
+  document.getElementById("sub").textContent = euro(current.price) + " · " + current.menu + " · " + current.groups.length + " suggestions";
+  render();
+  fillItems();
+}
+function seed(group) {
+  picks[group.key] = {};
+  if (group.default && visible(group).some((item) => item.name === group.default)) picks[group.key][group.default] = 1;
+}
+function sizesFor(owner) { return owner?.vars || []; }
+function limitRow(group, owner) {
+  const size = owner && owner.id !== current.id ? nestedSize[owner.id] : sizeName;
+  return (group.limits || []).find((row) => row.size === size);
+}
+function bounds(group, owner) {
+  const row = limitRow(group, owner);
+  const min = row ? row.min : group.min != null ? group.min : group.required && group.selection === "SINGLE" ? 1 : 0;
+  const max = row && row.max ? row.max : group.max != null ? group.max : group.selection === "SINGLE" ? 1 : 99;
+  return { min, max: Math.max(min, max) };
+}
+function count(group) {
+  return Object.values(picks[group.key] || {}).reduce((sum, qty) => sum + qty, 0);
+}
+function optionPrice(group, item, owner) {
+  if (group.useVarPrice && item.vars && item.vars.length) {
+    const size = owner && owner !== current ? nestedSize[owner.id] : sizeName;
+    const row = item.vars.find((variation) => variation.name === size) || item.vars[0];
+    return row.delta || 0;
+  }
+  return item.price || 0;
+}
+function defaultBaseline(group, owner) {
+  if (!group.default) return null;
+  const item = visible(group).find((row) => row.name === group.default);
+  return item ? optionPrice(group, item, owner) : null;
+}
+function unit(group, item, owner) {
+  if ((group.freeItems || []).includes(item.name)) return 0;
+  let price = optionPrice(group, item, owner);
+  const baseline = defaultBaseline(group, owner);
+  if (baseline != null) price = Math.max(0, price - baseline);
+  if (group.extra) price *= 1 + group.extra / 100;
+  if (group.discount) price *= 1 - group.discount / 100;
+  return Math.max(0, Math.round(price * 100) / 100);
+}
+function groupCost(group, owner) {
+  const chosen = Object.entries(picks[group.key] || {}).filter(([, qty]) => qty > 0);
+  let freeLeft = group.mode === "QUANTITY" ? group.free || 0 : 0;
+  let cost = 0;
+  chosen.forEach(([name, qty]) => {
+    const item = visible(group).find((row) => row.name === name);
+    if (!item) return;
+    const freeUnits = Math.min(qty, freeLeft);
+    freeLeft -= freeUnits;
+    cost += (qty - freeUnits) * unit(group, item, owner);
+  });
+  return cost;
+}
+function basePrice() {
+  if (current.vars.length) {
+    const chosen = current.vars.find((row) => row.name === sizeName) || current.vars[0];
+    return chosen.delta || current.price;
+  }
+  let extra = 0;
+  nestedItems().forEach((child) => {
+    if (!child.vars.length) return;
+    const chosen = child.vars.find((row) => row.name === nestedSize[child.id]) || child.vars[0];
+    const floor = Math.min(...child.vars.map((row) => row.delta));
+    extra += Math.max(0, (chosen.delta || 0) - floor);
+  });
+  return current.price + extra;
+}
+function total() {
+  let sum = basePrice();
+  flowGroups().forEach((entry) => { if (entry.group && entry.group.place === "item") sum += groupCost(entry.group, entry.owner); });
+  return sum;
+}
+function flowGroups() {
+  const out = [];
+  current.groups.forEach((group) => {
+    const child = childOf(group);
+    if (child && (child.groups.length || child.prefs.length)) {
+      child.groups.forEach((inner) => out.push({ group: inner, owner: child }));
+      child.prefs.forEach((pref) => out.push({ pref, owner: child }));
+    } else out.push({ group, owner: current });
+  });
+  current.prefs.forEach((pref) => out.push({ pref, owner: current }));
+  return out;
+}
+function mustFill(group, owner) {
+  if (group.place !== "item") return 0;
+  if (group.selection === "SINGLE") {
+    if (group.min === 0) return 0;
+    if (group.min > 0) return 1;
+    return group.required ? 1 : 0;
+  }
+  return bounds(group, owner).min;
+}
+function blockedEntry() {
+  return flowGroups().find((entry) => {
+    if (entry.pref) return false;
+    return count(entry.group) < mustFill(entry.group, entry.owner);
+  });
+}
+function ruleLine(group, owner) {
+  const { min, max } = bounds(group, owner);
+  let pick = "Guest may skip this";
+  if (group.selection === "SINGLE") pick = group.required || min > 0 ? "Guest must pick one" : "Guest may pick one";
+  else if (min > 0 && min === max) pick = `Guest must pick ${min}`;
+  else if (min > 0) pick = `Guest picks ${min} to ${max}`;
+  else pick = `Guest may pick up to ${max}`;
+  const notes = [pick];
+  if (group.mode === "QUANTITY" && group.selection === "MULTIPLE") notes[0] = notes[0].replace("pick", "add");
+  if (group.free) notes.push(`first ${group.free} free`);
+  if (group.discount) notes.push(`${group.discount}% off`);
+  if (group.extra) notes.push(`${group.extra}% extra`);
+  if (group.place === "deal") notes.push("offered as a deal");
+  if (group.place === "cart") notes.push("offered in the cart");
+  return notes.join(" · ");
+}
+
+function poolMenu(group) {
+  const options = Object.entries(CATALOG.pools).map(([id, pool]) => `<button type="button" class="menu-opt ${id === group.pool ? "on" : ""}" data-pick-pool="${group.key}:${id}">${escapeHtml(pool.name)}</button>`).join("");
+  return `<div class="menu" data-menu-home="${group.key}"><button type="button" class="menu-btn from" data-open-menu="${group.key}">${escapeHtml(poolOf(group).name)}</button><div class="menu-pop" hidden>${options}</div></div>`;
+}
+function num(value) { return value == null ? "" : value; }
+
+function groupCard(group, owner) {
+  const items = visible(group);
+  const sizes = sizesFor(owner);
+  const meta = items.length + " choices · " + ruleLine(group, owner);
+  return `
+    <article class="col" data-col="${group.key}">
+      <div class="col-top">
+        <button type="button" class="grip" draggable="true" data-drag="${group.key}" aria-label="Drag">${GRIP}</button>
+        <input class="sname" data-name="${group.key}" value="${escapeAttr(group.name)}" aria-label="Suggestion name" />
+        <button type="button" class="x" data-remove="${group.key}" aria-label="Remove">×</button>
+      </div>
+      ${poolMenu(group)}
+      <div class="chips">${PLACES.map(([id, label]) => `<button type="button" class="chip ${group.place === id ? "on" : ""}" data-place="${group.key}:${id}">${label}</button>`).join("")}</div>
+      <div class="chips">${MODES.map(([id, label]) => `<button type="button" class="chip ${modeOf(group) === id ? "on" : ""}" data-mode="${group.key}:${id}">${label}</button>`).join("")}</div>
+      <p class="meta" data-meta="${group.key}">${escapeHtml(meta)}</p>
+      <details>
+        <summary>Limits and price</summary>
+        <div class="grid2">
+          <label>Min<input class="num" type="number" min="0" data-field="${group.key}:min" value="${num(group.min)}" /></label>
+          <label>Max<input class="num" type="number" min="0" data-field="${group.key}:max" value="${num(group.max)}" /></label>
+          <label>Free qty<input class="num" type="number" min="0" data-field="${group.key}:free" value="${num(group.free)}" /></label>
+          <label>Discount %<input class="num" type="number" min="0" max="100" data-field="${group.key}:discount" value="${num(group.discount)}" /></label>
+          <label>Extra %<input class="num" type="number" min="0" data-field="${group.key}:extra" value="${num(group.extra)}" /></label>
+        </div>
+        ${sizes.map((size) => {
+          const row = (group.limits || []).find((limit) => limit.size === size.name) || { min: "", max: "" };
+          return `<div class="size-row" style="margin-top:8px">${escapeHtml(size.name)}
+            <span style="display:flex;gap:6px"><input class="num" type="number" min="0" placeholder="min" data-size="${group.key}:${escapeAttr(size.name)}:min" value="${num(row.min)}" />
+            <input class="num" type="number" min="0" placeholder="max" data-size="${group.key}:${escapeAttr(size.name)}:max" value="${num(row.max)}" /></span></div>`;
+        }).join("")}
+        <label class="check"><input type="checkbox" data-varprice="${group.key}" ${group.useVarPrice ? "checked" : ""} /> Charge the option's size price</label>
+      </details>
+      <div class="items">
+        ${items.map((item) => `
+          <div class="item ${item.name === group.default ? "on" : ""}">
+            <button type="button" class="nm" data-default="${group.key}:${escapeAttr(item.name)}">${escapeHtml(item.name)}${item.name === group.default ? ' <span class="def">default</span>' : ""}</button>
+            <span class="pr">${item.price ? euro(item.price) : ""}</span>
+            <button type="button" class="tag ${group.freeItems.includes(item.name) ? "on" : ""}" data-freeitem="${group.key}:${escapeAttr(item.name)}">${group.freeItems.includes(item.name) ? "free" : "make free"}</button>
+            <button type="button" class="mini" data-hide="${group.key}:${escapeAttr(item.name)}" aria-label="Hide">×</button>
+          </div>`).join("")}
+      </div>
+      ${group.hidden.length ? `<button type="button" class="restore" data-restore="${group.key}">Show ${group.hidden.length} hidden</button>` : ""}
+    </article>`;
+}
+function prefCard(pref) {
+  return `
+    <article class="col">
+      <div class="col-top">
+        <input class="sname" data-pref="${pref.key}" value="${escapeAttr(pref.name)}" aria-label="Title guests see" />
+        <button type="button" class="x" data-drop-pref="${pref.key}" aria-label="Remove">×</button>
+      </div>
+      <p class="meta">A note the guest can tick. The price stays the same.</p>
+      <label class="check">Guest may tick up to <input class="num" style="width:64px" type="number" min="1" data-prefmax="${pref.key}" value="${pref.max}" /></label>
+      <div class="items">
+        ${pref.options.map((option, index) => `
+          <div class="item"><input class="opt" data-option="${pref.key}:${index}" value="${escapeAttr(option)}" aria-label="Note" />
+          <button type="button" class="mini" data-drop-option="${pref.key}:${index}">×</button></div>`).join("")}
+      </div>
+      <button type="button" class="restore" data-add-option="${pref.key}">+ Note</button>
+    </article>`;
+}
+function renderBoards() {
+  const sections = [];
+  const own = current.groups.filter((group) => {
+    const child = childOf(group);
+    return !(child && (child.groups.length || child.prefs.length));
+  });
+  sections.push(section("On this product", "Each card is one choice. The preview updates as you edit.", own.map((group) => groupCard(group, current)).join("") + current.prefs.map(prefCard).join("") + addButtons("item")));
+  nestedItems().forEach((child) => {
+    sections.push(section("Inside " + child.name, child.vars.length ? child.vars.map((row) => row.name).join(" · ") : "This product's own suggestions.", child.groups.map((group) => groupCard(group, child)).join("") + child.prefs.map(prefCard).join("") + addButtons(child.id)));
+  });
+  document.getElementById("boards").innerHTML = sections.join("") || `<p class="empty">No suggestions yet.</p>` + addButtons("item");
+}
+function section(title, note, body) {
+  return `<section class="sec"><div class="sec-h"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(note)}</p></div><div class="board">${body}</div></section>`;
+}
+function addButtons(scope) {
+  return `<button type="button" class="add" data-add="${scope}">+ Suggestion</button><button type="button" class="add" data-add-pref="${scope}">+ Personalize</button>`;
+}
+function chosenText(group) {
+  return Object.entries(picks[group.key] || {})
+    .filter(([, qty]) => qty > 0)
+    .map(([name, qty]) => (qty > 1 ? qty + " × " + name : name))
+    .join(", ");
+}
+function personalizeBlock(pref) {
+  const picked = Object.keys(picks[pref.key] || {}).filter((name) => picks[pref.key][name]);
+  const title = (pref.name || "").trim().toLowerCase() === "personalize" || !pref.name.trim() ? "Personalize" : pref.name;
+  const rows = pref.options.filter(Boolean).map((option) => {
+    const on = !!(picks[pref.key] || {})[option];
+    const full = picked.length >= pref.max && !on;
+    return `<button type="button" class="pv-note" data-pref-pick="${pref.key}:${escapeAttr(option)}" ${full ? "disabled" : ""}><span class="pv-optname">${escapeHtml(option)}</span><span class="pv-box ${on ? "on" : ""}">${on ? "✓" : ""}</span></button>`;
+  }).join("");
+  return `<section class="pv-card" data-preview-focus="${escapeAttr(pref.key)}"><div class="pv-head"><span>${escapeHtml(title)}</span><span class="pv-opt">${picked.length}/${pref.max} max.</span></div>${rows || `<p class="pv-count">Add a note on the left.</p>`}</section>`;
+}
+function previewCard(title, required, picked, openValue, extra, focusKey) {
+  return `<section class="pv-card" data-preview-focus="${escapeAttr(focusKey || "")}">
+    <div class="pv-head"><span>${escapeHtml(title || "Choice")}</span><span class="${required ? "pv-req" : "pv-opt"}">${required ? "Required" : "Optional"}</span></div>
+    ${extra || ""}
+    <button type="button" class="pv-row" data-open-picker="${openValue}">
+      <span class="${picked ? "pv-chosen" : "pv-placeholder"}">${escapeHtml(picked || "Select")}</span>
+      <span class="pv-chev" aria-hidden="true"></span>
+    </button>
+  </section>`;
+}
+function guestNotes(group, owner) {
+  const { max } = bounds(group, owner);
+  const notes = [];
+  if (group.selection === "MULTIPLE") notes.push(`${count(group)}/${max}`);
+  if (group.free) notes.push(`first ${group.free} free`);
+  if (group.discount) notes.push(`${group.discount}% off`);
+  if (group.extra) notes.push(`${group.extra}% extra`);
+  if (group.place === "deal") notes.push("offered as a deal");
+  if (group.place === "cart") notes.push("offered in the cart");
+  return notes.length ? `<p class="pv-count">${notes.join(" · ")}</p>` : "";
+}
+function optionRows(group, owner) {
+  return visible(group).map((item) => {
+    const qty = (picks[group.key] || {})[item.name] || 0;
+    const charge = unit(group, item, owner);
+    const price = charge > 0 ? `<p class="pv-optprice">${euro(charge)}</p>` : "";
+    const control = group.mode === "QUANTITY" && group.selection === "MULTIPLE"
+      ? `<span class="pv-q">${qty ? `<button type="button" data-qty="${group.key}:${escapeAttr(item.name)}:-1">−</button><span>${qty}</span>` : ""}<button type="button" class="up" data-qty="${group.key}:${escapeAttr(item.name)}:1">+</button></span>`
+      : `<button type="button" class="pv-plus ${qty ? "on" : ""}" data-toggle="${group.key}:${escapeAttr(item.name)}">${qty ? "✓" : "+"}</button>`;
+    return `<div class="pv-optrow"><div><p class="pv-optname">${escapeHtml(item.name)}</p>${price}</div>${control}</div>`;
+  }).join("");
+}
+function sizeRows(id, vars, selected) {
+  const floor = Math.min(...vars.map((row) => row.delta));
+  return vars.map((row) => {
+    const extra = id === "main" ? 0 : Math.max(0, row.delta - floor);
+    const label = id === "main" ? euro(row.delta) : extra ? "+" + euro(extra) : "";
+    const on = row.name === selected;
+    return `<div class="pv-optrow"><div><p class="pv-optname">${escapeHtml(row.name)}</p>${label ? `<p class="pv-optprice">${label}</p>` : ""}</div><button type="button" class="pv-plus ${on ? "on" : ""}" data-sizepick="${id}:${escapeAttr(row.name)}">${on ? "✓" : "+"}</button></div>`;
+  }).join("");
+}
+function renderGuest() {
+  const cards = [];
+  if (current.vars.length) {
+    cards.push(previewCard("Size", true, sizeName, "size:main", ""));
+  }
+  current.groups.forEach((group) => {
+    const child = childOf(group);
+    if (child && (child.groups.length || child.vars.length || child.prefs.length)) {
+      const bits = [];
+      if (child.vars.length) bits.push(nestedSize[child.id] || child.vars[0].name);
+      child.groups.forEach((inner) => { const text = chosenText(inner); if (text) bits.push(text); });
+      cards.push(previewCard(child.name, mustFill(group, current) > 0, bits.join(" · "), "nest:" + child.id, guestNotes(group, current), group.key));
+      return;
+    }
+    cards.push(previewCard(group.name, mustFill(group, current) > 0, chosenText(group), "opt:" + group.key, guestNotes(group, current), group.key));
+  });
+  current.prefs.forEach((pref) => cards.push(personalizeBlock(pref)));
+  const missing = blockedEntry();
+  const price = euro(total() * orderQty);
+  let sheet = "";
+  if (picker && picker.kind === "opt") {
+    const group = findGroup(picker.id);
+    if (group) {
+      const owner = ownerOf(group.key);
+      const { min } = bounds(group, owner);
+      const have = count(group);
+      const done = have < min ? "Select" : have ? "Select" : "No thanks";
+      sheet = `<div class="pv-mask" data-close-picker="1"><div class="pv-sheet" data-sheet="1"><div class="pv-grab"></div><h3>${escapeHtml(group.name)}</h3><p class="subline">${escapeHtml(ruleLine(group, owner))}</p>${optionRows(group, owner)}<button type="button" class="pv-done" data-picker-done="1" ${have < min ? "disabled" : ""}>${done}</button></div></div>`;
+    }
+  } else if (picker && picker.kind === "nest") {
+    const child = itemById(picker.id);
+    if (child) {
+      const inner = [];
+      if (child.vars.length) inner.push(previewCard("Size", true, nestedSize[child.id] || child.vars[0].name, "size:" + child.id + ":" + child.id, ""));
+      child.groups.forEach((group) => {
+        inner.push(previewCard(group.name, mustFill(group, child) > 0, chosenText(group), "opt:" + group.key + ":" + child.id, guestNotes(group, child), group.key));
+      });
+      child.prefs.forEach((pref) => inner.push(personalizeBlock(pref)));
+      sheet = `<div class="pv-mask" data-close-picker="1"><div class="pv-sheet" data-sheet="1"><div class="pv-grab"></div><h3>${escapeHtml(child.name)}</h3>${inner.join("")}<button type="button" class="pv-done" data-picker-done="1">Select</button></div></div>`;
+    }
+  } else if (picker && picker.kind === "size") {
+    const owner = picker.id === "main" ? current : itemById(picker.id);
+    const selected = picker.id === "main" ? sizeName : nestedSize[picker.id];
+    sheet = `<div class="pv-mask" data-close-picker="1"><div class="pv-sheet" data-sheet="1"><div class="pv-grab"></div><h3>Size</h3><p class="subline">Required</p>${sizeRows(picker.id, owner.vars, selected)}<button type="button" class="pv-done" data-picker-done="1">Select</button></div></div>`;
+  }
+  const guest = document.getElementById("guest");
+  const scroller = guest.querySelector(".pv-body");
+  const scroll = scroller ? scroller.scrollTop : 0;
+  const sheetScroll = guest.querySelector(".pv-sheet") ? guest.querySelector(".pv-sheet").scrollTop : 0;
+  const anchor = previewAnchor;
+  previewAnchor = "";
+  guest.innerHTML = `<div class="pv-body"><h2 class="pv-name">${escapeHtml(current.name)}</h2><p class="pv-desc">${euro(current.price)} · ${escapeHtml(current.menu)}</p>${cards.length ? `<h3 class="pv-h">Customize your product</h3>` : `<p class="pv-desc">No choices on this item.</p>`}${cards.join("")}</div><div class="pv-foot"><button type="button" class="pv-step" data-order-qty="-1" aria-label="Decrease">−</button><span class="pv-qty">${String(orderQty).padStart(2, "0")}</span><button type="button" class="pv-step plus" data-order-qty="1" aria-label="Increase">+</button><button type="button" class="pv-add" id="addCart" ${missing ? "disabled" : ""}><span>Add</span><span>${price}</span></button></div>${sheet}`;
+  const next = guest.querySelector(".pv-body");
+  if (next) next.scrollTop = scroll;
+  const nextSheet = guest.querySelector(".pv-sheet");
+  if (nextSheet) {
+    if (anchor) {
+      const node = nextSheet.querySelector(`[data-preview-focus="${CSS.escape(anchor)}"]`);
+      if (node) node.scrollIntoView({ block: "nearest" });
+    } else nextSheet.scrollTop = sheetScroll;
+  }
+}
+function render() { closeMenus(); renderBoards(); renderGuest(); }
+
+function findGroup(key) {
+  return current.groups.find((group) => group.key === key) || nestedItems().flatMap((child) => child.groups).find((group) => group.key === key);
+}
+function findPref(key) {
+  return current.prefs.find((pref) => pref.key === key) || nestedItems().flatMap((child) => child.prefs).find((pref) => pref.key === key);
+}
+function prefOwner(key) {
+  if (current.prefs.some((pref) => pref.key === key)) return current;
+  return nestedItems().find((child) => child.prefs.some((pref) => pref.key === key)) || current;
+}
+function followPreview(el) {
+  if (!el || !current) return;
+  const raw = el.dataset.name || el.dataset.pref || el.dataset.prefmax || el.dataset.field || el.dataset.size || el.dataset.option || el.dataset.mode || el.dataset.place || el.dataset.varprice || el.dataset.freeitem || el.dataset.default || el.dataset.hide || "";
+  const key = raw.split(":")[0];
+  if (!key) return;
+  const isPref = !!(el.dataset.pref || el.dataset.prefmax || el.dataset.option);
+  const owner = isPref ? prefOwner(key) : ownerOf(key);
+  if (!owner) return;
+  const nested = owner.id && owner.id !== current.id;
+  const priceField = el.dataset.field && ["discount", "extra", "free"].includes(el.dataset.field.split(":")[1]);
+  const openPrices = priceField || el.dataset.varprice || el.dataset.freeitem;
+  let next = picker;
+  if (nested) next = openPrices ? { kind: "opt", id: key, back: owner.id } : { kind: "nest", id: owner.id, back: "" };
+  else if (openPrices) next = { kind: "opt", id: key, back: "" };
+  else if (el.dataset.name || el.dataset.mode || el.dataset.place || el.dataset.field || el.dataset.size || el.dataset.default || el.dataset.pref || el.dataset.prefmax || el.dataset.option) next = null;
+  const changed = !picker || !next || picker.kind !== next.kind || picker.id !== next.id;
+  picker = next;
+  if (changed && next) previewAnchor = key;
+}
+function ownerOf(key) {
+  if (current.groups.some((group) => group.key === key)) return current;
+  return nestedItems().find((child) => child.groups.some((group) => group.key === key)) || current;
+}
+function listFor(scope) {
+  if (scope === "item") return current.groups;
+  const child = itemById(scope);
+  return child ? child.groups : current.groups;
+}
+
+const SMART_FILTERS = [
+  ["", "All items"],
+  ["suggestions", "With suggestions"],
+  ["sizes", "With sizes"],
+  ["notes", "With a note"],
+  ["deals", "With a deal"]
+];
+function matchesSmart(item) {
+  if (smartFilter === "suggestions") return item.groups.length > 0;
+  if (smartFilter === "sizes") return item.vars.length > 0;
+  if (smartFilter === "notes") return item.prefs.length > 0;
+  if (smartFilter === "deals") return item.deals.length > 0;
+  return true;
+}
+function fillItems() {
+  const q = document.getElementById("find").value.trim().toLowerCase();
+  const menus = [];
+  CATALOG.items.forEach((item) => {
+    if (!matchesSmart(item)) return;
+    if (q && !item.name.toLowerCase().includes(q) && !item.menu.toLowerCase().includes(q)) return;
+    let group = menus.find((row) => row.menu === item.menu);
+    if (!group) { group = { menu: item.menu, items: [] }; menus.push(group); }
+    group.items.push(item);
+  });
+  const selected = current?.id || "0962570a-a490-4a65-91f7-c3165631d43d";
+  const chosen = CATALOG.items.find((item) => item.id === selected);
+  document.getElementById("itemBtn").textContent = chosen ? chosen.name + (chosen.groups.length ? " · " + chosen.groups.length : "") : "Choose an item";
+  document.getElementById("itemPop").innerHTML = menus.map((group) => `<div class="menu-label">${escapeHtml(group.menu)}</div>${group.items.map((item) => `<button type="button" class="menu-opt ${item.id === selected ? "on" : ""}" data-pick-item="${item.id}">${escapeHtml(item.name)}${item.groups.length ? " · " + item.groups.length : ""}</button>`).join("")}`).join("") || `<p class="empty">No items match.</p>`;
+  const active = SMART_FILTERS.find((row) => row[0] === smartFilter) || SMART_FILTERS[0];
+  document.getElementById("filterBtn").textContent = active[1];
+  document.getElementById("filterPop").innerHTML = SMART_FILTERS.map(([id, label]) => `<button type="button" class="menu-opt ${smartFilter === id ? "on" : ""}" data-smart-filter="${id}">${label}</button>`).join("");
+}
+
+document.getElementById("find").addEventListener("input", fillItems);
+
+function closeMenus() {
+  document.querySelectorAll(".menu-pop").forEach((pop) => {
+    pop.hidden = true;
+    if (!pop.dataset.home) return;
+    const home = document.querySelector(`[data-menu-home="${CSS.escape(pop.dataset.home)}"]`);
+    if (home) home.appendChild(pop);
+    else pop.remove();
+  });
+}
+function openMenu(button) {
+  const pop = button.parentElement.querySelector(".menu-pop");
+  const rect = button.getBoundingClientRect();
+  pop.dataset.home = button.dataset.openMenu;
+  document.body.appendChild(pop);
+  pop.hidden = false;
+  pop.style.left = Math.max(8, rect.left) + "px";
+  pop.style.width = rect.width + "px";
+  const below = window.innerHeight - rect.bottom;
+  if (below < 220 && rect.top > below) {
+    const height = Math.min(240, rect.top - 16);
+    pop.style.top = "auto";
+    pop.style.bottom = (window.innerHeight - rect.top + 6) + "px";
+    pop.style.maxHeight = height + "px";
+  } else {
+    pop.style.bottom = "auto";
+    pop.style.top = (rect.bottom + 6) + "px";
+    pop.style.maxHeight = Math.min(240, Math.max(120, below - 16)) + "px";
+  }
+}
+
+function stepBackPicker() {
+  if (picker && picker.back) picker = { kind: "nest", id: picker.back, back: "" };
+  else picker = null;
+}
+document.body.addEventListener("click", (event) => {
+  const filter = event.target.closest("[data-smart-filter]");
+  if (filter) {
+    smartFilter = filter.dataset.smartFilter;
+    closeMenus();
+    fillItems();
+    return;
+  }
+  const opener = event.target.closest("[data-open-picker]");
+  if (opener) {
+    const [kind, id, back] = opener.dataset.openPicker.split(":");
+    picker = { kind, id, back: back || "" };
+    renderGuest();
+    return;
+  }
+  if (event.target.closest("[data-picker-done]")) {
+    stepBackPicker();
+    renderGuest();
+    return;
+  }
+  if (event.target.closest("[data-close-picker]") && !event.target.closest("[data-sheet]")) {
+    picker = null;
+    renderGuest();
+    return;
+  }
+  const qtyStep = event.target.closest("[data-order-qty]");
+  if (qtyStep) {
+    orderQty = Math.min(99, Math.max(1, orderQty + Number(qtyStep.dataset.orderQty)));
+    renderGuest();
+    return;
+  }
+  const pickItem = event.target.closest("[data-pick-item]");
+  const pickPool = event.target.closest("[data-pick-pool]");
+  const menuOpener = event.target.closest("[data-open-menu]");
+  if (pickItem) {
+    closeMenus();
+    load(pickItem.dataset.pickItem);
+    return;
+  }
+  if (pickPool) {
+    const [key, poolId] = split(pickPool.dataset.pickPool);
+    const group = findGroup(key);
+    group.pool = poolId;
+    group.hidden = [];
+    group.freeItems = [];
+    group.default = poolOf(group).items[0]?.name || "";
+    group.source = poolId.startsWith("product:") ? "PRODUCT" : "CATEGORY";
+    group.productId = poolId.startsWith("product:") ? poolId.slice(8) : null;
+    picks[group.key] = {};
+    render();
+    return;
+  }
+  if (menuOpener) {
+    const id = menuOpener.dataset.openMenu;
+    const pop = document.querySelector(`.menu-pop[data-home="${CSS.escape(id)}"]`) || menuOpener.parentElement.querySelector(".menu-pop");
+    const wasOpen = pop && !pop.hidden;
+    closeMenus();
+    if (!wasOpen) openMenu(menuOpener);
+    return;
+  }
+  if (!event.target.closest(".menu-pop")) closeMenus();
+  const t = event.target.closest("[data-add],[data-add-pref],[data-remove],[data-place],[data-mode],[data-default],[data-hide],[data-restore],[data-freeitem],[data-add-option],[data-drop-option],[data-drop-pref],[data-toggle],[data-qty],[data-sizepick],[data-pref-pick],#addCart");
+  if (!t) return;
+  followPreview(t);
+  if (t.dataset.add) {
+    const list = listFor(t.dataset.add);
+    const group = blankGroup();
+    list.push(group);
+    seedQuiet(group);
+    render();
+    return;
+  }
+  if (t.dataset.addPref) {
+    const owner = t.dataset.addPref === "item" ? current : itemById(t.dataset.addPref);
+    const list = owner ? owner.prefs : current.prefs;
+    const pref = { key: "p" + (seq++), name: "Personalize", max: 1, options: [""] };
+    list.push(pref);
+    picks[pref.key] = {};
+    render();
+    return;
+  }
+  if (t.dataset.remove) {
+    removeFrom(current.groups, t.dataset.remove) || nestedItems().forEach((child) => removeFrom(child.groups, t.dataset.remove));
+    render();
+    return;
+  }
+  if (t.dataset.place) {
+    const [key, place] = split(t.dataset.place);
+    findGroup(key).place = place;
+    render();
+    return;
+  }
+  if (t.dataset.mode) {
+    const [key, mode] = split(t.dataset.mode);
+    applyMode(findGroup(key), mode);
+    render();
+    return;
+  }
+  if (t.dataset.default) {
+    const [key, name] = split(t.dataset.default);
+    const group = findGroup(key);
+    group.default = name;
+    if (group.selection === "SINGLE") picks[group.key] = { [name]: 1 };
+    render();
+    return;
+  }
+  if (t.dataset.hide) {
+    const [key, name] = split(t.dataset.hide);
+    const group = findGroup(key);
+    group.hidden.push(name);
+    if (group.default === name) group.default = visible(group)[0]?.name || "";
+    if (picks[group.key]) delete picks[group.key][name];
+    render();
+    return;
+  }
+  if (t.dataset.restore) { findGroup(t.dataset.restore).hidden = []; render(); return; }
+  if (t.dataset.freeitem) {
+    const [key, name] = split(t.dataset.freeitem);
+    const group = findGroup(key);
+    group.freeItems = group.freeItems.includes(name) ? group.freeItems.filter((item) => item !== name) : [...group.freeItems, name];
+    render();
+    return;
+  }
+  if (t.dataset.addOption) { findPref(t.dataset.addOption).options.push(""); render(); return; }
+  if (t.dataset.dropOption) {
+    const [key, index] = split(t.dataset.dropOption);
+    findPref(key).options.splice(Number(index), 1);
+    render();
+    return;
+  }
+  if (t.dataset.dropPref) {
+    removeFrom(current.prefs, t.dataset.dropPref) || nestedItems().forEach((child) => removeFrom(child.prefs, t.dataset.dropPref));
+    render();
+    return;
+  }
+  if (t.dataset.sizepick) {
+    const [id, name] = split(t.dataset.sizepick);
+    if (id === "main") sizeName = name;
+    else nestedSize[id] = name;
+    renderGuest();
+    return;
+  }
+  if (t.dataset.toggle) {
+    const [key, name] = split(t.dataset.toggle);
+    const group = findGroup(key);
+    const bag = picks[group.key] || (picks[group.key] = {});
+    const { max } = bounds(group, ownerOf(key));
+    if (group.selection === "SINGLE") picks[group.key] = bag[name] ? {} : { [name]: 1 };
+    else if (bag[name]) delete bag[name];
+    else if (count(group) < max) bag[name] = 1;
+    renderGuest();
+    return;
+  }
+  if (t.dataset.qty) {
+    const parsed = parseQty(t.dataset.qty);
+    const group = findGroup(parsed.key);
+    const bag = picks[group.key] || (picks[group.key] = {});
+    const next = Math.max(0, (bag[parsed.name] || 0) + parsed.dir);
+    const { max } = bounds(group, ownerOf(parsed.key));
+    if (next > (bag[parsed.name] || 0) && count(group) >= max) return;
+    if (next === 0) delete bag[parsed.name];
+    else bag[parsed.name] = next;
+    renderGuest();
+    return;
+  }
+  if (t.dataset.prefPick) {
+    const [key, name] = split(t.dataset.prefPick);
+    const pref = findPref(key);
+    const bag = picks[key] || (picks[key] = {});
+    if (bag[name]) delete bag[name];
+    else if (Object.keys(bag).length < pref.max) bag[name] = 1;
+    renderGuest();
+    return;
+  }
+  if (t.id === "addCart") {
+    const toast = document.getElementById("toast");
+    toast.textContent = "Saved " + current.name + " · " + euro(total());
+    toast.classList.add("on");
+    setTimeout(() => toast.classList.remove("on"), 1400);
+  }
+});
+
+function parseQty(value) {
+  const dir = value.endsWith(":-1") ? -1 : 1;
+  const body = value.slice(0, value.lastIndexOf(":"));
+  return { key: body.slice(0, body.indexOf(":")), name: body.slice(body.indexOf(":") + 1), dir };
+}
+function split(value) {
+  const i = value.indexOf(":");
+  return [value.slice(0, i), value.slice(i + 1)];
+}
+function removeFrom(list, key) {
+  const index = list.findIndex((row) => row.key === key);
+  if (index < 0) return false;
+  list.splice(index, 1);
+  return true;
+}
+function seedQuiet(group) { picks[group.key] = {}; }
+
+document.body.addEventListener("change", (event) => {
+  const t = event.target;
+  followPreview(t);
+  if (t.dataset.field) {
+    const [key, field] = split(t.dataset.field);
+    findGroup(key)[field] = t.value === "" ? null : Number(t.value);
+    renderGuest();
+  } else if (t.dataset.size) {
+    const [key, rest] = split(t.dataset.size);
+    const field = rest.slice(rest.lastIndexOf(":") + 1);
+    const size = rest.slice(0, rest.lastIndexOf(":"));
+    const group = findGroup(key);
+    let row = group.limits.find((limit) => limit.size === size);
+    if (!row) { row = { size, min: 0, max: 0 }; group.limits.push(row); }
+    row[field] = t.value === "" ? 0 : Number(t.value);
+    renderGuest();
+  } else if (t.dataset.varprice) {
+    findGroup(t.dataset.varprice).useVarPrice = t.checked;
+    renderGuest();
+  } else if (t.dataset.prefmax) {
+    findPref(t.dataset.prefmax).max = Math.max(1, Number(t.value) || 1);
+    renderGuest();
+  }
+});
+function readNumber(group, field, value) {
+  group[field] = value === "" ? null : Number(value);
+  const meta = document.querySelector(`[data-meta="${group.key}"]`);
+  if (meta) meta.textContent = visible(group).length + " choices · " + ruleLine(group, ownerOf(group.key));
+  renderGuest();
+}
+document.body.addEventListener("input", (event) => {
+  const t = event.target;
+  followPreview(t);
+  if (t.dataset.name) {
+    findGroup(t.dataset.name).name = t.value;
+    renderGuest();
+  } else if (t.dataset.pref) {
+    findPref(t.dataset.pref).name = t.value;
+    renderGuest();
+  } else if (t.dataset.option) {
+    const [key, index] = split(t.dataset.option);
+    findPref(key).options[Number(index)] = t.value;
+    renderGuest();
+  } else if (t.dataset.field) {
+    const [key, field] = split(t.dataset.field);
+    readNumber(findGroup(key), field, t.value);
+  } else if (t.dataset.size) {
+    const [key, rest] = split(t.dataset.size);
+    const field = rest.slice(rest.lastIndexOf(":") + 1);
+    const size = rest.slice(0, rest.lastIndexOf(":"));
+    const group = findGroup(key);
+    let row = group.limits.find((limit) => limit.size === size);
+    if (!row) { row = { size, min: 0, max: 0 }; group.limits.push(row); }
+    row[field] = t.value === "" ? 0 : Number(t.value);
+    const meta = document.querySelector(`[data-meta="${group.key}"]`);
+    if (meta) meta.textContent = visible(group).length + " choices · " + ruleLine(group, ownerOf(group.key));
+    renderGuest();
+  } else if (t.dataset.prefmax) {
+    findPref(t.dataset.prefmax).max = Math.max(1, Number(t.value) || 1);
+    renderGuest();
+  }
+});
+document.body.addEventListener("dragstart", (event) => {
+  const handle = event.target.closest("[data-drag]");
+  if (!handle) return;
+  drag = handle.dataset.drag;
+  event.dataTransfer.effectAllowed = "move";
+});
+document.body.addEventListener("dragover", (event) => {
+  const col = event.target.closest("[data-col]");
+  if (!col || !drag) return;
+  event.preventDefault();
+  col.classList.add("over");
+});
+document.body.addEventListener("drop", (event) => {
+  const col = event.target.closest("[data-col]");
+  document.querySelectorAll(".col.over").forEach((el) => el.classList.remove("over"));
+  if (!col || !drag || col.dataset.col === drag) return;
+  event.preventDefault();
+  const lists = [current.groups, ...nestedItems().map((child) => child.groups)];
+  const fromList = lists.find((list) => list.some((group) => group.key === drag));
+  const toList = lists.find((list) => list.some((group) => group.key === col.dataset.col));
+  if (!fromList || fromList !== toList) return;
+  const from = fromList.findIndex((group) => group.key === drag);
+  const to = fromList.findIndex((group) => group.key === col.dataset.col);
+  const [row] = fromList.splice(from, 1);
+  fromList.splice(to, 0, row);
+  drag = null;
+  render();
+});
+document.body.addEventListener("dragend", () => { drag = null; });
+
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])); }
+function escapeAttr(s) { return escapeHtml(s); }
+
+fillItems();
+load("0962570a-a490-4a65-91f7-c3165631d43d");
+</script>
+</body>
+</html>

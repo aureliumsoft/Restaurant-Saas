@@ -679,14 +679,14 @@ export function KdsKitchenScreen() {
                         activeCancelingTicketId === t.id ? (
                           <>
                             <Loader2 className="mr-2 h-5 w-5 animate-spin" />{' '}
-                            <span className="text-sm font-medium">
+                            <span className="text-xs font-medium">
                               {tr('kds.canceling')}
                             </span>
                           </>
                         ) : (
                           <>
                             <XCircle className="mr-2 h-5 w-5" />{' '}
-                            <span className="text-sm font-medium">
+                            <span className="text-xs font-medium">
                               {tr('kds.cancelOrder')}
                             </span>
                           </>
@@ -716,14 +716,14 @@ export function KdsKitchenScreen() {
                         activeCompletingTicketId === t.id ? (
                           <>
                             <Loader2 className="mr-2 h-5 w-5 animate-spin" />{' '}
-                            <span className="text-sm font-medium">
+                            <span className="text-xs font-medium">
                               {tr('kds.printAndCompleting')}
                             </span>
                           </>
                         ) : (
                           <>
                             <Printer className="mr-2 h-5 w-5" />{' '}
-                            <span className="text-sm font-medium">
+                            <span className="text-xs font-medium">
                               {tr('kds.printAndComplete')}
                             </span>
                           </>

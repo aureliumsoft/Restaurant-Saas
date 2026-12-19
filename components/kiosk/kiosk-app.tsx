@@ -98,7 +98,6 @@ import { useCustomerAccountOptional } from '@/components/customer-app/customer-a
 import { KioskQrSignInDialog } from '@/components/kiosk/kiosk-qr-sign-in-dialog';
 import { KioskIdleCountdown } from '@/components/kiosk/kiosk-idle-countdown';
 import { useKioskIdleHome } from '@/components/kiosk/use-kiosk-idle-home';
-import { startBizumHostedCheckout } from '@/components/payments/bizum-checkout-button';
 import {
   KioskTableHubGate,
   type TableHubTab,
@@ -108,7 +107,9 @@ import {
   setKioskTableQrCookie,
 } from '@/lib/kiosk-qr-cookie';
 import {
+  hasKioskQrTableVisit,
   loadKioskQrContext,
+  markKioskQrTableVisit,
   saveKioskQrContext,
 } from '@/lib/kiosk-qr-context-storage';
 import {
@@ -688,13 +689,57 @@ export function KioskApp({
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [selectedTableId, setSelectedTableId] = useState('');
+  const initialQrParamsForTable = parseKioskDeepLinkParams(searchParams);
+  const initialQrContextForTable = loadKioskQrContext(slug, branchId);
+  const [selectedTableId, setSelectedTableId] = useState(
+    () =>
+      initialQrParamsForTable.tableId ||
+      initialQrContextForTable?.tableId ||
+      ''
+  );
   const [diningTables, setDiningTables] = useState<DiningTableOption[]>([]);
   const [diningTablesLoaded, setDiningTablesLoaded] = useState(false);
-  const [isMobileScan, setIsMobileScan] = useState(false);
-  const [fromTableQr, setFromTableQr] = useState(false);
-  const [tableHubTab, setTableHubTab] = useState<TableHubTab>('menu');
+  const initialQrParams = parseKioskDeepLinkParams(searchParams);
+  const initialQrContext = loadKioskQrContext(slug, branchId);
+  const initialFromTableQr = Boolean(
+    initialQrParams.method === 'dine_in' ||
+      initialQrParams.tableId ||
+      initialQrContext
+  );
+  const initialQrTableId =
+    initialQrParams.tableId || initialQrContext?.tableId || '';
+  const [isMobileScan, setIsMobileScan] = useState(() => {
+    if (initialQrParams.mobile !== null) return initialQrParams.mobile;
+    if (initialQrContext) return initialQrContext.isMobileScan;
+    return false;
+  });
+  const [fromTableQr, setFromTableQr] = useState(initialFromTableQr);
+  const [tableHubTab, setTableHubTab] = useState<TableHubTab>(() => {
+    if (!initialFromTableQr) return 'menu';
+    if (
+      initialQrTableId &&
+      hasKioskQrTableVisit(slug, initialQrTableId)
+    ) {
+      return 'home';
+    }
+    return 'menu';
+  });
   const deepLinkAppliedRef = useRef(false);
+  const qrVisitMarkedRef = useRef(false);
+  const qrLandingTabRef = useRef<TableHubTab | null>(
+    initialFromTableQr
+      ? initialQrTableId && hasKioskQrTableVisit(slug, initialQrTableId)
+        ? 'home'
+        : 'menu'
+      : null
+  );
+  const qrLandingTab = (tableId: string): TableHubTab => {
+    if (qrLandingTabRef.current) return qrLandingTabRef.current;
+    const next =
+      tableId && hasKioskQrTableVisit(slug, tableId) ? 'home' : 'menu';
+    qrLandingTabRef.current = next;
+    return next;
+  };
 
   const [pendingFulfillment, setPendingFulfillment] = useState<
     'dine_in' | null
@@ -710,8 +755,7 @@ export function KioskApp({
     null
   );
   const [placing, setPlacing] = useState(false);
-  const [paymentMode, setPaymentMode] = useState<'cash' | 'card' | 'bizum'>('cash');
-  const [bizumReady, setBizumReady] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<'cash' | 'card'>('cash');
   const [paymentPicked, setPaymentPicked] = useState(false);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
   const [lastTicketNumber, setLastTicketNumber] = useState<number | null>(null);
@@ -724,27 +768,24 @@ export function KioskApp({
   const requiresMobileQrSignIn = fromTableQr && isMobileScan;
   const qrCustomerReady =
     !requiresMobileQrSignIn || Boolean(customerAccount?.account);
+  const deferQrCatalog =
+    fromTableQr &&
+    (!qrCustomerReady ||
+      (tableHubTab !== 'menu' && step !== 'cart' && step !== 'checkout'));
 
   useEffect(() => {
     if (step !== 'cart') setKeyboardField(null);
   }, [step]);
 
   useEffect(() => {
-    let cancelled = false;
-    void fetch(
-      `/api/customer/payment-config?restaurantSlug=${encodeURIComponent(slug)}`
-    )
-      .then((res) => res.json())
-      .then((body: { data?: { bizum?: { ready?: boolean } } }) => {
-        if (!cancelled) setBizumReady(Boolean(body.data?.bizum?.ready));
-      })
-      .catch(() => {
-        if (!cancelled) setBizumReady(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [slug]);
+    if (!fromTableQr || !qrCustomerReady) return;
+    const tableId = selectedTableId.trim();
+    if (!tableId) return;
+    if (hasKioskQrTableVisit(slug, tableId)) return;
+    if (tableHubTab !== 'menu') return;
+    markKioskQrTableVisit(slug, tableId, initialQrTableId);
+    qrVisitMarkedRef.current = true;
+  }, [fromTableQr, qrCustomerReady, selectedTableId, slug, tableHubTab]);
 
   useEffect(() => {
     deepLinkAppliedRef.current = false;
@@ -755,6 +796,7 @@ export function KioskApp({
       if (tableId) setSelectedTableId(tableId);
       setFulfillment('dine_in');
       setStep('menu');
+      setTableHubTab(qrLandingTab(tableId || selectedTableId));
       if (mobile !== false) setPaymentMode('cash');
       if (tableId) {
         setKioskTableQrCookie({
@@ -772,6 +814,7 @@ export function KioskApp({
         setSelectedTableId(saved.tableId);
         setFulfillment('dine_in');
         setStep('menu');
+        setTableHubTab(qrLandingTab(saved.tableId));
         if (saved.isMobileScan) {
           setPaymentMode('cash');
         }
@@ -809,12 +852,16 @@ export function KioskApp({
     error: menuError,
   } = useProgressiveCustomerMenu<CustomerMenuProduct>({
     categoriesUrl: buildKioskMenuCategoriesUrl(slug, branchId),
-    browseUrl: slug && branchId ? buildKioskMenuBrowseUrl(slug, branchId) : null,
+    browseUrl:
+      !deferQrCatalog && slug && branchId
+        ? buildKioskMenuBrowseUrl(slug, branchId)
+        : null,
     categoryItemsUrl,
     enabled: Boolean(slug),
     batchSize: 100,
     categoryConcurrency: 4,
     retainKey: slug && branchId ? `kiosk:${slug}:${branchId}` : null,
+    deferProducts: deferQrCatalog,
   });
 
   const menu = useMemo((): MenuRestaurant | null => {
@@ -855,6 +902,14 @@ export function KioskApp({
   });
 
   useLayoutEffect(() => {
+    if (fromTableQr || deferQrCatalog) {
+      setCatalogWarm({
+        loaded: catalogCategories.length,
+        total: catalogCategories.length,
+        done: true,
+      });
+      return;
+    }
     if (!slug || !menuComplete) {
       setCatalogWarm({ loaded: 0, total: 0, done: false });
       return;
@@ -903,7 +958,14 @@ export function KioskApp({
     return () => {
       cancelled = true;
     };
-  }, [branchId, catalogCategories, menuComplete, slug]);
+  }, [
+    branchId,
+    catalogCategories,
+    deferQrCatalog,
+    fromTableQr,
+    menuComplete,
+    slug,
+  ]);
 
   const catalogReady = Boolean(menuComplete && catalogWarm.done && !menuError);
   const catalogFraction =
@@ -1189,6 +1251,7 @@ export function KioskApp({
         setFromTableQr(true);
         setPaymentMode('cash');
         setStep('menu');
+        setTableHubTab(qrLandingTab(matched.id));
         const isMobile = mobile !== false;
         saveKioskQrContext(slug, branchId, {
           fromTableQr: true,
@@ -1751,7 +1814,7 @@ export function KioskApp({
 
   const clearCart = () => persistCart([]);
 
-  function handleSelectPaymentMode(mode: 'cash' | 'card' | 'bizum') {
+  function handleSelectPaymentMode(mode: 'cash' | 'card') {
     setPaymentMode(mode);
     setPaymentPicked(true);
     cardPayment.resetCardPayment();
@@ -1916,41 +1979,7 @@ export function KioskApp({
       void placeOrder({ paymentStatus: 'completed', paymentMethod: 'Card' });
       return;
     }
-    if (paymentMode === 'bizum') {
-      void startBizumCheckout();
-      return;
-    }
     void placeOrder({ paymentStatus: 'pending', paymentMethod: 'Cash' });
-  };
-
-  const startBizumCheckout = async () => {
-    const payload = buildOrderPayload({
-      paymentStatus: 'completed',
-      paymentMethod: 'Bizum',
-    });
-    if (!payload) return;
-    const digits = customerPhone.replace(/\D/g, '');
-    const local = digits.startsWith('34') ? digits.slice(2) : digits;
-    const phone = /^[67]\d{8}$/.test(local) ? local : undefined;
-    setPlacing(true);
-    try {
-      await startBizumHostedCheckout({
-        amount: cartGrandTotal,
-        currency: 'EUR',
-        phone,
-        title: 'Kiosk order',
-        restaurantSlug: slug,
-        source: 'kiosk',
-        endpoint: '/api/kiosk/orders',
-        payload,
-        successPath: `${kioskSuccessPath(slug, kioskPublicBranchId)}?orderId={orderId}&method=Bizum&payStatus=completed`,
-        cancelPath: kioskPath,
-        metadata: { restaurantSlug: slug },
-      });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('couldNotPlaceOrder'));
-      setPlacing(false);
-    }
   };
 
   const startOver = () => {
@@ -1959,6 +1988,7 @@ export function KioskApp({
     if (fromTableQr) {
       setStep('menu');
       setFulfillment('dine_in');
+      setTableHubTab('home');
     } else {
       setStep('mode');
     }
@@ -1983,6 +2013,7 @@ export function KioskApp({
     if (fromTableQr) {
       setStep('menu');
       setFulfillment('dine_in');
+      setTableHubTab('home');
     } else {
       setSelectedTableId('');
       setFulfillment(null);
@@ -2167,8 +2198,9 @@ export function KioskApp({
                             : `${t('table')} ${tableName}`;
                         })()}`
                       : ''}
+                    {fulfillmentSettings.dineInEnabled && !fromTableQr ? (
+                    <>
                     {' · '}
-                    {fulfillmentSettings.dineInEnabled ? (
                     <button
                       type="button"
                       className="text-primary underline-offset-2 hover:underline"
@@ -2184,6 +2216,7 @@ export function KioskApp({
                     >
                       {t('orderMethodChangeConfirm')}
                     </button>
+                    </>
                     ) : null}
                   </p>
                 ) : null}
@@ -2215,7 +2248,8 @@ export function KioskApp({
                   </button>
                 </div>
               ) : null}
-              {step === 'menu' ? (
+              {step === 'menu' &&
+              !(fromTableQr && tableHubTab !== 'menu') ? (
                 <Button
                   type="button"
                   variant="default"
@@ -2250,7 +2284,8 @@ export function KioskApp({
               ) : null}
             </div>
           </div>
-          {step !== 'done' ? (
+          {step !== 'done' &&
+          !(fromTableQr && tableHubTab !== 'menu') ? (
             <ol className="kiosk-flow-steps" aria-label={t('kioskOrderSteps')}>
               {(
                 [
@@ -2288,15 +2323,21 @@ export function KioskApp({
         </header>
 
         <KioskTableHubGate
-          enabled={fromTableQr && Boolean(selectedTableId)}
+          enabled={
+            fromTableQr && Boolean(selectedTableId) && qrCustomerReady
+          }
           slug={slug}
           branchId={branchId}
           tableId={selectedTableId}
           tab={tableHubTab}
+          requireAuth={requiresMobileQrSignIn}
           onTabChange={(next) => {
             setTableHubTab(next);
-            if (next === 'menu' && (step === 'done' || step === 'mode')) {
-              setStep('menu');
+            if (next === 'menu' || next === 'home') {
+              if (step === 'done' || step === 'mode' || step === 'cart') {
+                setStep('menu');
+              }
+              if (next === 'home') setStep('menu');
             }
           }}
           onOrderMore={() => {
@@ -2441,7 +2482,11 @@ export function KioskApp({
           </div>
         )}
 
-        {qrCustomerReady && !dialogOpen && !catalogReady && step !== 'mode' ? (
+        {qrCustomerReady &&
+        !dialogOpen &&
+        !catalogReady &&
+        step !== 'mode' &&
+        !fromTableQr ? (
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#fffaf5]/95 p-6">
             <div className="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-8 text-center shadow-lg">
               <p className="text-lg font-semibold text-[#0f172a]">
@@ -3068,40 +3113,16 @@ export function KioskApp({
               <div>
                 <p className="kiosk-pay-question">{t('kioskPayQuestion')}</p>
                 {fromTableQr ? (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left',
-                        paymentMode !== 'bizum'
-                          ? 'border-primary bg-[#f8fafc]'
-                          : 'border-[#e2e8f0] bg-white'
-                      )}
-                      onClick={() => handleSelectPaymentMode('cash')}
-                    >
-                      <Banknote className="h-5 w-5 shrink-0 text-primary" />
-                      <div>
-                        <p className="text-sm font-semibold">
-                          {t('cashAtCounter')}
-                        </p>
-                        <p className="text-xs text-[#64748b]">
-                          {t('tableQrCashOnlyHint')}
-                        </p>
-                      </div>
-                    </button>
-                    {bizumReady ? (
-                      <button
-                        type="button"
-                        className={cn(
-                          'kiosk-pay-choice is-bizum w-full',
-                          paymentMode === 'bizum' && 'is-selected'
-                        )}
-                        onClick={() => handleSelectPaymentMode('bizum')}
-                      >
-                        <span className="kiosk-pay-title">{t('kioskPayBizum')}</span>
-                        <span className="kiosk-pay-hint">{t('kioskPayBizumHint')}</span>
-                      </button>
-                    ) : null}
+                  <div className="flex items-center gap-2 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3 py-3">
+                    <Banknote className="h-5 w-5 shrink-0 text-primary" />
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {t('cashAtCounter')}
+                      </p>
+                      <p className="text-xs text-[#64748b]">
+                        {t('tableQrCashOnlyHint')}
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -3110,12 +3131,7 @@ export function KioskApp({
                         ? t('kioskItemOne')
                         : t('kioskItemCount', { n: cartCount })}
                     </p>
-                    <div
-                      className={cn(
-                        'kiosk-pay-choices',
-                        bizumReady && 'has-bizum'
-                      )}
-                    >
+                    <div className="kiosk-pay-choices">
                       <button
                         type="button"
                         className={cn(
@@ -3147,29 +3163,10 @@ export function KioskApp({
                         <span className="kiosk-pay-title">{t('kioskPayCard')}</span>
                         <span className="kiosk-pay-hint">{t('kioskPayCardHint')}</span>
                       </button>
-                      {bizumReady ? (
-                        <button
-                          type="button"
-                          className={cn(
-                            'kiosk-pay-choice is-bizum',
-                            paymentPicked && paymentMode === 'bizum' && 'is-selected'
-                          )}
-                          aria-pressed={paymentPicked && paymentMode === 'bizum'}
-                          onClick={() => handleSelectPaymentMode('bizum')}
-                        >
-                          <span className="kiosk-pay-emoji" aria-hidden="true">
-                            📱
-                          </span>
-                          <span className="kiosk-pay-title">{t('kioskPayBizum')}</span>
-                          <span className="kiosk-pay-hint">{t('kioskPayBizumHint')}</span>
-                        </button>
-                      ) : null}
                     </div>
                     {paymentPicked ? (
                       <p className="kiosk-pay-next">
-                        {paymentMode === 'bizum'
-                          ? t('kioskPayBizumNext')
-                          : paymentMode === 'card'
+                        {paymentMode === 'card'
                           ? cardPayment.isCardPaymentComplete
                             ? t('paymentCompleteConfirmBelow')
                             : t('kioskPayCardNext')

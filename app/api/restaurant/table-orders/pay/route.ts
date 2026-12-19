@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { releaseDiningTableIfIdle } from '@/lib/dining-table-status';
 import { getOpenPosShift } from '@/lib/pos-shift';
+import { isDineInPayBeforeKitchen } from '@/lib/restaurant-dine-in-payment';
 import {
   parseRestaurantFulfillmentSettings,
   RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
@@ -53,10 +54,16 @@ export async function POST(req: NextRequest) {
 
     const fulfillmentRow = await db.restaurant.findUnique({
       where: { id: auth.restaurantId },
-      select: RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
+      select: {
+        ...RESTAURANT_FULFILLMENT_SETTINGS_DB_SELECT,
+        dineInPaymentTiming: true,
+      },
     });
     const fulfillmentSettings = parseRestaurantFulfillmentSettings(
       fulfillmentRow
+    );
+    const payBeforeKitchen = isDineInPayBeforeKitchen(
+      fulfillmentRow?.dineInPaymentTiming
     );
     if (!fulfillmentSettings.dineInEnabled) {
       return NextResponse.json(
@@ -104,8 +111,7 @@ export async function POST(req: NextRequest) {
           where: {
             status: { notIn: ['canceled', 'cancelled'] },
           },
-          select: { id: true },
-          take: 1,
+          select: { id: true, status: true },
         },
       },
     });
@@ -144,6 +150,25 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    if (!payBeforeKitchen) {
+      const stillCooking = orders.filter((o) =>
+        o.kitchenTickets.some((t) => {
+          const s = String(t.status ?? '').toLowerCase();
+          return s === 'pending' || s === 'making';
+        })
+      );
+      if (stillCooking.length > 0) {
+        return NextResponse.json(
+          {
+            error:
+              'Kitchen must finish these tickets before payment can be collected.',
+            cookingOrderIds: stillCooking.map((o) => o.id),
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const totalDue = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);

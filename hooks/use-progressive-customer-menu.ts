@@ -35,6 +35,11 @@ type UseProgressiveCustomerMenuOptions = {
    * mount instead of downloading every category again.
    */
   retainKey?: string | null;
+  /**
+   * Load restaurant/category meta only. Skip product/item requests until this
+   * becomes false (table QR home / login).
+   */
+  deferProducts?: boolean;
 };
 
 const DEFAULT_BATCH = 24;
@@ -84,6 +89,7 @@ export function useProgressiveCustomerMenu<TItem>({
   categoryConcurrency = 1,
   browseUrl = null,
   retainKey = null,
+  deferProducts = false,
 }: UseProgressiveCustomerMenuOptions) {
   const [reloadKey, setReloadKey] = useState(0);
   const [restaurantMeta, setRestaurantMeta] = useState<Record<
@@ -130,6 +136,63 @@ export function useProgressiveCustomerMenu<TItem>({
       setCategoriesLoading(false);
       setError(null);
       return;
+    }
+
+    if (deferProducts) {
+      if (!categoriesUrl) return;
+      const runId = ++runIdRef.current;
+      let cancelled = false;
+      const isStale = () => cancelled || runId !== runIdRef.current;
+      (async () => {
+        setCategoriesLoading(true);
+        setError(null);
+        setMenuComplete(false);
+        try {
+          const metaRes = await fetch(categoriesUrl, { cache: 'default' });
+          const metaBody = (await metaRes.json().catch(() => ({}))) as {
+            data?: Record<string, unknown> | null;
+            error?: string;
+          };
+          if (isStale()) return;
+          if (!metaRes.ok || !metaBody.data) {
+            setError(
+              typeof metaBody.error === 'string'
+                ? metaBody.error
+                : 'Could not load menu categories.'
+            );
+            setCategoriesLoading(false);
+            return;
+          }
+          const menus = Array.isArray(metaBody.data.menus)
+            ? (metaBody.data.menus as Array<{
+                id: string;
+                name: string;
+                imageUrl?: string | null;
+              }>)
+            : [];
+          const { menus: _menus, ...meta } = metaBody.data;
+          setRestaurantMeta(meta);
+          setCategories(
+            menus.map((c) => ({
+              id: c.id,
+              name: c.name,
+              imageUrl: c.imageUrl ?? null,
+              items: [],
+              loaded: false,
+              loading: false,
+            }))
+          );
+          setCategoriesLoading(false);
+        } catch {
+          if (!isStale()) {
+            setError('Could not load menu.');
+            setCategoriesLoading(false);
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
     }
 
     const runId = ++runIdRef.current;
@@ -388,6 +451,7 @@ export function useProgressiveCustomerMenu<TItem>({
     categoryConcurrency,
     browseUrl,
     retainKey,
+    deferProducts,
     reloadKey,
   ]);
 

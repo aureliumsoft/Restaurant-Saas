@@ -16,7 +16,7 @@ const CANCELED: string[] = [
   'cancel',
 ];
 
-/** Open table tabs: unpaid and/or not yet sent to kitchen. */
+/** Open table tabs: unpaid, not sent, or still cooking in kitchen (incl. paid). */
 export function openTableOrdersWhere(
   restaurantId: string,
   branchId: string | null
@@ -38,6 +38,13 @@ export function openTableOrdersWhere(
         kitchenTickets: {
           none: {
             status: { notIn: ['canceled', 'cancelled'] },
+          },
+        },
+      },
+      {
+        kitchenTickets: {
+          some: {
+            status: { in: ['pending', 'making'] },
           },
         },
       },
@@ -96,6 +103,8 @@ export type OpenTableCard = {
   unpaidCount: number;
   kitchenPendingCount: number;
   kitchenSentCount: number;
+  /** Tickets still pending/making in kitchen. */
+  kitchenMakingCount: number;
   hasServiceRequest: boolean;
   hasBillRequest: boolean;
   requests: OpenTableRequest[];
@@ -244,6 +253,10 @@ export async function loadOpenTableOrderCards(opts: {
       ).length,
       kitchenPendingCount: tableOrders.filter((o) => !o.kitchenSent).length,
       kitchenSentCount: tableOrders.filter((o) => o.kitchenSent).length,
+      kitchenMakingCount: tableOrders.filter((o) => {
+        const s = String(o.kitchenStatus ?? '').toLowerCase();
+        return o.kitchenSent && (s === 'pending' || s === 'making' || s === '');
+      }).length,
       hasServiceRequest: requests.some((r) => r.type === 'SERVICE'),
       hasBillRequest: requests.some((r) => r.type === 'BILL'),
       requests,

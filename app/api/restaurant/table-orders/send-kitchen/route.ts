@@ -168,6 +168,10 @@ export async function POST(req: NextRequest) {
             sortOrder,
           })),
         });
+        await tx.order.update({
+          where: { id: order.id },
+          data: { status: 'making' },
+        });
         created.push(order.id);
       }
     });

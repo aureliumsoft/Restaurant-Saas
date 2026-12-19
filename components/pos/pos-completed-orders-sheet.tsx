@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { CheckCircle2, Loader2, PackageCheck, Printer } from 'lucide-react';
+import { Check, CheckCircle2, Loader2, Printer } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -246,10 +246,10 @@ export function PosCompletedOrdersSheet({
       );
       removeOrder(order.id);
       setExtraOrders((prev) => prev.filter((o) => o.id !== order.id));
-      toast.success(t('pos.toasts.orderMarkedDelivered'));
+      toast.success(t('pos.toasts.orderFinished'));
       eventBus.emit('refreshRecentOrders');
     } catch (error) {
-      toast.error(apiErrorMessage(error, t('pos.toasts.couldNotMarkDelivered')));
+      toast.error(apiErrorMessage(error, t('pos.toasts.couldNotFinishOrder')));
     } finally {
       setDeliverBusyId(null);
     }
@@ -356,9 +356,9 @@ export function PosCompletedOrdersSheet({
                           {deliverBusy ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
                           ) : (
-                            <PackageCheck className="h-4 w-4" />
+                            <Check className="h-4 w-4" />
                           )}
-                          {t('pos.sheets.completedOrders.delivered')}
+                          {t('pos.sheets.completedOrders.finish')}
                         </Button>
                         )}
                       </div>
