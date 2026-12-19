@@ -19,6 +19,11 @@ import {
   kioskTableAbsoluteUrl,
   kioskTableDeepLink,
 } from '@/lib/kiosk-path';
+import { encodeUrlIdsClient } from '@/lib/encode-url-id-client';
+import {
+  qrOrderTableAbsoluteUrl,
+  qrOrderTableDeepLink,
+} from '@/lib/qr-order-path';
 import { cn } from '@/lib/utils';
 
 export async function downloadTableQrPng(url: string, tableName: string) {
@@ -64,14 +69,50 @@ function useTableQrUrl(
   mobile: boolean
 ) {
   const [origin, setOrigin] = useState('');
+  const [branchUrlId, setBranchUrlId] = useState('');
+  const [tableUrlId, setTableUrlId] = useState('');
   useEffect(() => {
     setOrigin(typeof window !== 'undefined' ? window.location.origin : '');
   }, []);
+  useEffect(() => {
+    if (!branchId || !tableId) {
+      setBranchUrlId('');
+      setTableUrlId('');
+      return;
+    }
+    let cancelled = false;
+    void encodeUrlIdsClient([branchId, tableId]).then(([encodedBranch, encodedTable]) => {
+      if (cancelled) return;
+      setBranchUrlId(encodedBranch ?? '');
+      setTableUrlId(encodedTable ?? '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId, tableId]);
 
-  const path = kioskTableDeepLink(slug, branchId, tableId, { mobile });
+  const idsReady = Boolean(branchUrlId && tableUrlId);
+  const path = !idsReady
+    ? ''
+    : mobile
+      ? qrOrderTableDeepLink(slug, branchId, tableId, { branchUrlId, tableUrlId })
+      : kioskTableDeepLink(slug, branchId, tableId, {
+          mobile: false,
+          branchUrlId,
+          tableUrlId,
+        });
   const absoluteUrl =
-    origin.length > 0
-      ? kioskTableAbsoluteUrl(origin, slug, branchId, tableId, { mobile })
+    origin.length > 0 && path
+      ? mobile
+        ? qrOrderTableAbsoluteUrl(origin, slug, branchId, tableId, {
+            branchUrlId,
+            tableUrlId,
+          })
+        : kioskTableAbsoluteUrl(origin, slug, branchId, tableId, {
+            mobile: false,
+            branchUrlId,
+            tableUrlId,
+          })
       : path;
 
   return { path, absoluteUrl };

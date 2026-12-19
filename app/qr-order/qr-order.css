@@ -1,0 +1,155 @@
+/* Guest table QR — always light, full viewport, even when the app root is dark. */
+html.qr-order-light,
+html.qr-order-light.dark,
+html:has(.qr-order-root),
+html.dark:has(.qr-order-root),
+html.qr-order-light body,
+html.qr-order-light.dark body,
+html:has(.qr-order-root) body,
+html.dark:has(.qr-order-root) body {
+  --background: #f4f6f8;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  background: #f4f6f8 !important;
+  color: #0f172a !important;
+  color-scheme: light !important;
+  overflow-x: hidden;
+}
+
+html.qr-order-light .dark,
+html:has(.qr-order-root) .dark {
+  color-scheme: light;
+}
+
+.qr-order-root,
+.dark .qr-order-root,
+html.dark .qr-order-root {
+  --qr-ink: #0f172a;
+  --qr-muted: #64748b;
+  --qr-line: #e2e8f0;
+  --qr-card: #ffffff;
+  --qr-wash: #f4f6f8;
+  --background: #f4f6f8;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --border: #e2e8f0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: var(--qr-wash);
+  color: var(--qr-ink);
+  color-scheme: light;
+}
+
+.qr-order-root *,
+.qr-order-root *::before,
+.qr-order-root *::after {
+  box-sizing: border-box;
+}
+
+.qr-order-shell {
+  display: flex;
+  width: 100%;
+  max-width: 72rem;
+  min-width: 0;
+  min-height: 100dvh;
+  margin-inline: auto;
+  flex-direction: column;
+  overflow-x: hidden;
+  background: #f4f6f8;
+  color: #0f172a;
+}
+
+.qr-order-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.qr-order-safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.qr-order-header,
+.qr-order-menu-pad,
+.qr-order-screen-pad {
+  padding-inline: clamp(0.75rem, 3vw, 1.5rem);
+}
+
+.qr-order-category-strip {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.75rem;
+  scrollbar-width: none;
+}
+
+.qr-order-category-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.qr-order-cart-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  padding-inline: clamp(0.75rem, 3vw, 1.5rem);
+  pointer-events: none;
+}
+
+.qr-order-cart-inner {
+  pointer-events: auto;
+  display: flex;
+  width: 100%;
+  max-width: 72rem;
+  min-width: 0;
+  margin-inline: auto;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qr-order-product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.qr-order-product-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .qr-order-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .qr-order-product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.125rem;
+  }
+}

@@ -45,6 +45,7 @@ export const STOREFRONT_RESERVED_SEGMENTS = new Set([
   'privacy',
   'privacy-policy',
   'product',
+  'qr-order',
   'records',
   'recommendations',
   'refund-policy',

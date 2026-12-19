@@ -553,6 +553,18 @@ export default {
         statusCanceled: 'Canceled',
       },
     },
+    qrOrder: {
+      scanTable: 'Scan a table QR to order',
+      missingTable: 'This QR is missing a table',
+      signInHint:
+        'Sign in with Google to order from this table. We save your Gmail for this visit.',
+      cartEmpty: 'Your cart is empty.',
+      placeOrder: 'Place order',
+      orderPlaced: 'Order placed',
+      billRequested: 'Staff has your bill request.',
+      offlineQueued:
+        'You appear offline. This order is saved and will send when you are back online.',
+    },
     ticketNumber: 'Ticket Number',
     ticket: 'Ticket',
     loading: 'Loading…',
@@ -2316,7 +2328,7 @@ export default {
         qrDialogWithName: 'QR — {{name}}',
         qrMobileScan: 'Mobile scan',
         qrFixedKiosk: 'Fixed kiosk',
-        qrMobileHint: 'Opens the kiosk optimized for phones (Mobile=true).',
+        qrMobileHint: 'Opens the phone table-ordering app.',
         qrKioskHint: 'Full-screen kiosk layout (Mobile=false).',
         qrCopyLink: 'Copy link',
         qrDownloadButton: 'Download QR',
@@ -3410,6 +3422,16 @@ export default {
           title: 'End shift',
           totalSales: 'Total sales',
         },
+        tableRequests: {
+          title: 'Table requests',
+          description: 'Waiter and bill calls from table QR guests.',
+          empty: 'No open waiter or bill requests.',
+          waiter: 'Waiter',
+          bill: 'Bill',
+          proceed: 'Proceed',
+          proceeding: 'Closing…',
+          closeFailed: 'Could not close this request.',
+        },
         tableOrders: {
           ackRequests: 'Ack requests',
           allTicketsPaidAndInKitchen: 'All tickets paid and in kitchen',
@@ -3521,6 +3543,7 @@ export default {
         selectBranch: 'Select branch',
         startShift: 'Start shift',
         tableOrders: 'Table orders',
+        tableRequests: 'Table requests',
         workingOrders: 'Working orders',
       },
       keyboard: {

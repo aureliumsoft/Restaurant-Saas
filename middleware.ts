@@ -67,6 +67,9 @@ function isSubdomainStorefrontGlobalPath(pathname: string): boolean {
   if (pathname === "/track-order" || pathname.startsWith("/track-order/")) {
     return true;
   }
+  if (pathname === "/qr-order" || pathname.startsWith("/qr-order/")) {
+    return true;
+  }
   return false;
 }
 
@@ -81,7 +84,9 @@ export async function middleware(req: NextRequest) {
     pathname = rewrittenPath;
     urlIdsDecoded = true;
   }
-  if (rewriteSearchParamsForUrlIds(url.searchParams)) {
+  const keepQrOrderIds =
+    pathname === "/qr-order" || pathname.startsWith("/qr-order/");
+  if (!keepQrOrderIds && rewriteSearchParamsForUrlIds(url.searchParams)) {
     urlIdsDecoded = true;
   }
 

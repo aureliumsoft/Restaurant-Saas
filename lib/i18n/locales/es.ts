@@ -558,6 +558,18 @@ export default {
         statusCanceled: 'Cancelado',
       },
     },
+    qrOrder: {
+      scanTable: 'Escanea el QR de la mesa para pedir',
+      missingTable: 'Este QR no tiene una mesa',
+      signInHint:
+        'Inicia sesión con Google para pedir desde esta mesa. Guardamos tu Gmail para esta visita.',
+      cartEmpty: 'Tu carrito está vacío.',
+      placeOrder: 'Hacer pedido',
+      orderPlaced: 'Pedido realizado',
+      billRequested: 'El personal ya tiene tu solicitud de cuenta.',
+      offlineQueued:
+        'Parece que no hay conexión. El pedido se guarda y se enviará cuando vuelvas a estar en línea.',
+    },
     ticket: 'Ticket',
     loading: 'Cargando…',
     ticketNumber: 'Número de pedido',
@@ -2359,7 +2371,7 @@ export default {
         qrDialogWithName: 'QR — {{name}}',
         qrMobileScan: 'Escaneo móvil',
         qrFixedKiosk: 'Kiosco fijo',
-        qrMobileHint: 'Abre el kiosco optimizado para teléfonos (Mobile=true).',
+        qrMobileHint: 'Abre la app de pedidos de mesa para el teléfono.',
         qrKioskHint: 'Diseño de kiosco a pantalla completa (Mobile=false).',
         qrCopyLink: 'Copiar enlace',
         qrDownloadButton: 'Descargar QR',
@@ -3467,6 +3479,16 @@ export default {
           title: 'Cerrar turno',
           totalSales: 'Ventas totales',
         },
+        tableRequests: {
+          title: 'Solicitudes de mesa',
+          description: 'Llamadas de camarero y cuenta desde el QR de mesa.',
+          empty: 'No hay solicitudes abiertas de camarero o cuenta.',
+          waiter: 'Camarero',
+          bill: 'Cuenta',
+          proceed: 'Continuar',
+          proceeding: 'Cerrando…',
+          closeFailed: 'No se pudo cerrar esta solicitud.',
+        },
         tableOrders: {
           ackRequests: 'Confirmar solicitudes',
           allTicketsPaidAndInKitchen: 'Todos los tickets están pagados y en cocina',
@@ -3578,6 +3600,7 @@ export default {
         selectBranch: 'Seleccionar sucursal',
         startShift: 'Iniciar turno',
         tableOrders: 'Pedidos de mesa',
+        tableRequests: 'Solicitudes de mesa',
         workingOrders: 'Pedidos activos',
       },
       keyboard: {

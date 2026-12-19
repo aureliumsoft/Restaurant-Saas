@@ -34,6 +34,10 @@ function rewritePathSegment(
   if (pathname === '/view-menu' || pathname.startsWith('/view-menu/')) {
     return segment;
   }
+  // Guest table QR ordering keeps encrypted branch ids in the public URL.
+  if (pathname === '/qr-order' || pathname.startsWith('/qr-order/')) {
+    return segment;
+  }
   try {
     return encodeURIComponent(decodeUrlId(decoded));
   } catch {

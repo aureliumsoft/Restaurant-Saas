@@ -34,6 +34,7 @@ import {
   WifiOff,
   Activity,
   Utensils,
+  Bell,
 } from 'lucide-react';
 import { useBranchContext } from '@/hooks/use-branch-context';
 import { TableFloorPickerDialog } from '@/components/dashboard/tables/table-floor-picker';
@@ -63,6 +64,7 @@ import { PosWorkingOrdersSheet } from '@/components/pos/pos-working-orders-sheet
 import { PosKioskOrdersSheet } from '@/components/pos/pos-kiosk-orders-sheet';
 import { PosCompletedOrdersSheet } from '@/components/pos/pos-completed-orders-sheet';
 import { PosTableOrdersSheet } from '@/components/pos/pos-table-orders-sheet';
+import { PosTableRequestsSheet } from '@/components/pos/pos-table-requests-sheet';
 import { printPosOrderReceipt } from '@/lib/pos-order-receipt-print';
 import { formatBranchDateTime } from '@/lib/branch-timezone';
 import {
@@ -134,6 +136,9 @@ import {
   revalidatePosWorkingOrders,
 } from '@/hooks/use-pos-working-orders';
 import { usePosOrderArrivalSound } from '@/hooks/use-pos-order-arrival-sound';
+import { usePlayOnNewIds } from '@/hooks/use-play-on-new-ids';
+import { useTableServiceRequests } from '@/hooks/use-table-service-requests';
+import { playKdsArrivalSound } from '@/lib/order-arrival-sound';
 import {
   useOpenTableCount,
   revalidateOpenTableOrders,
@@ -628,6 +633,7 @@ export function PosScreen({
   const [workingOrdersOpen, setWorkingOrdersOpen] = useState(false);
   const [kioskOrdersOpen, setKioskOrdersOpen] = useState(false);
   const [tableOrdersOpen, setTableOrdersOpen] = useState(false);
+  const [tableRequestsOpen, setTableRequestsOpen] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
   const productButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const proceedOrderButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -836,6 +842,26 @@ export function PosScreen({
   }, [menuMeta?.fulfillmentSettings, bootstrapFulfillment]);
 
   const onscreenKeyboardEnabled = fulfillmentSettings.onscreenKeyboardEnabled;
+  const {
+    requests: tableServiceRequests,
+    ids: tableServiceRequestIds,
+    count: tableServiceRequestCount,
+    loading: tableServiceRequestsLoading,
+    closeRequest: closeTableServiceRequest,
+  } = useTableServiceRequests(
+    posBranchId,
+    fulfillmentSettings.dineInEnabled
+  );
+  usePlayOnNewIds(
+    tableServiceRequestsLoading ? null : tableServiceRequestIds,
+    playKdsArrivalSound,
+    fulfillmentSettings.dineInEnabled,
+    posBranchId
+  );
+
+  useEffect(() => {
+    if (tableServiceRequestCount === 0) setTableRequestsOpen(false);
+  }, [tableServiceRequestCount]);
 
   useEffect(() => {
     if (!onscreenKeyboardEnabled) setKeyboardField(null);
@@ -3631,6 +3657,21 @@ export function PosScreen({
             ) : null}
           </Button>
           ) : null}
+          {fulfillmentSettings.dineInEnabled && tableServiceRequestCount > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn('relative h-9 w-9', POS_GHOST_ICON_BTN)}
+            title={t('pos.toolbar.tableRequests')}
+            onClick={() => setTableRequestsOpen(true)}
+          >
+            <Bell className="h-4 w-4" />
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-fire-500 px-1 text-[10px] font-bold text-white">
+              {tableServiceRequestCount}
+            </span>
+          </Button>
+          ) : null}
           {!fulfillmentSettings.kdsEnabled ? (
           <Button
             type="button"
@@ -5580,6 +5621,16 @@ export function PosScreen({
           eventBus.emit('refreshWorkingOrders');
           eventBus.emit('refreshRecentOrders');
           eventBus.emit('refreshSalesOrders');
+        }}
+      />
+
+      <PosTableRequestsSheet
+        open={tableRequestsOpen}
+        onOpenChange={setTableRequestsOpen}
+        requests={tableServiceRequests}
+        loading={tableServiceRequestsLoading}
+        onProceed={async (requestId) => {
+          await closeTableServiceRequest(requestId);
         }}
       />
 
