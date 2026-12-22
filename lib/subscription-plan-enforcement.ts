@@ -96,7 +96,8 @@ export type OnlinePaymentProviderKey =
   | 'stripe'
   | 'paypal'
   | 'jazzcash'
-  | 'easypaisa';
+  | 'easypaisa'
+  | 'bizum';
 
 /** Allow updating an already-configured PSP; block new ones past cap / Paid. */
 export async function assertCanConfigureOnlinePayment(
@@ -119,6 +120,7 @@ export async function assertCanConfigureOnlinePayment(
     dto.paypal,
     dto.jazzcash,
     dto.easypaisa,
+    dto.bizum,
   ].filter((p) => p.configured).length;
   if (!canCreateCap(e, 'onlinePaymentMethods', count)) {
     return subscriptionLimitDeniedResponse('Online payment methods');

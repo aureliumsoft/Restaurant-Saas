@@ -35,6 +35,11 @@ import {
   toRestaurantStripeRuntimeConfig,
   type RestaurantStripeRuntimeConfig,
 } from '@/lib/restaurant-stripe-client';
+import {
+  isBizumMarket,
+  normalizeBizumMode,
+  type RestaurantBizumRuntimeConfig,
+} from '@/lib/restaurant-bizum-client';
 
 export type RestaurantPaymentProviderDto = {
   restaurantId: string;
@@ -81,6 +86,16 @@ export type RestaurantPaymentProviderDto = {
     hasHashKey: boolean;
     username: string | null;
     hasPassword: boolean;
+    mode: string | null;
+    lastVerifiedAt: string | null;
+  };
+  bizum: {
+    configured: boolean;
+    verified: boolean;
+    merchantCode: string | null;
+    merchantCodeMasked: string | null;
+    terminal: string | null;
+    hasSecretKey: boolean;
     mode: string | null;
     lastVerifiedAt: string | null;
   };
@@ -275,6 +290,62 @@ export function isRestaurantEasypaisaCredentialsReady(
   return Boolean(row?.storeId && row.hashKeyEnc && row.isVerified);
 }
 
+function bizumDto(
+  row: Awaited<
+    ReturnType<typeof db.restaurantBizumCredentials.findUnique>
+  > | null
+) {
+  if (!row) {
+    return {
+      configured: false,
+      verified: false,
+      merchantCode: null,
+      merchantCodeMasked: null,
+      terminal: null,
+      hasSecretKey: false,
+      mode: null,
+      lastVerifiedAt: null,
+    };
+  }
+  return {
+    configured: true,
+    verified: row.isVerified,
+    merchantCode: row.merchantCode,
+    merchantCodeMasked: maskSecret(row.merchantCode),
+    terminal: row.terminal,
+    hasSecretKey: Boolean(row.secretKeyEnc),
+    mode: row.mode,
+    lastVerifiedAt: row.lastVerifiedAt?.toISOString() ?? null,
+  };
+}
+
+export function isRestaurantBizumCredentialsReady(
+  row: {
+    merchantCode: string;
+    terminal: string;
+    secretKeyEnc: string;
+    isVerified: boolean;
+  } | null
+): boolean {
+  return Boolean(
+    row?.merchantCode && row.terminal && row.secretKeyEnc && row.isVerified
+  );
+}
+
+function toRestaurantBizumRuntimeConfig(row: {
+  merchantCode: string;
+  terminal: string;
+  secretKeyEnc: string;
+  mode: string;
+}): RestaurantBizumRuntimeConfig {
+  return {
+    merchantCode: row.merchantCode,
+    terminal: row.terminal,
+    secretKey: decryptSecret(row.secretKeyEnc),
+    mode: normalizeBizumMode(row.mode),
+  };
+}
+
 export async function getRestaurantPaymentProviderDto(
   restaurantId: string
 ): Promise<RestaurantPaymentProviderDto> {
@@ -287,6 +358,7 @@ export async function getRestaurantPaymentProviderDto(
       stripeCredentials: true,
       jazzCashCredentials: true,
       easypaisaCredentials: true,
+      bizumCredentials: true,
     },
   });
   if (!restaurant) {
@@ -300,6 +372,7 @@ export async function getRestaurantPaymentProviderDto(
     stripe: stripeDto(restaurant.stripeCredentials),
     jazzcash: jazzCashDto(restaurant.jazzCashCredentials),
     easypaisa: easypaisaDto(restaurant.easypaisaCredentials),
+    bizum: bizumDto(restaurant.bizumCredentials),
   };
 }
 
@@ -451,6 +524,60 @@ export async function getRestaurantStripeRuntimeConfigBySlug(
       mode: creds.mode,
     }),
   };
+}
+
+export async function getRestaurantBizumRuntimeConfigBySlug(
+  slug: string
+): Promise<{
+  restaurantId: string;
+  slug: string;
+  config: RestaurantBizumRuntimeConfig;
+} | null> {
+  const restaurant = await db.restaurant.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      bizumPaymentsEnabled: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
+    },
+  });
+  if (
+    !restaurant ||
+    !restaurant.bizumPaymentsEnabled ||
+    !isBizumMarket(restaurant.countryCode, restaurant.currencyCode) ||
+    !isRestaurantBizumCredentialsReady(restaurant.bizumCredentials)
+  ) {
+    return null;
+  }
+  return {
+    restaurantId: restaurant.id,
+    slug: restaurant.slug,
+    config: toRestaurantBizumRuntimeConfig(restaurant.bizumCredentials!),
+  };
+}
+
+export async function getRestaurantBizumRuntimeConfigByRestaurantId(
+  restaurantId: string
+): Promise<RestaurantBizumRuntimeConfig | null> {
+  const restaurant = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: {
+      bizumPaymentsEnabled: true,
+      bizumCredentials: true,
+      ...RESTAURANT_REGIONAL_DB_SELECT,
+    },
+  });
+  if (
+    !restaurant ||
+    !restaurant.bizumPaymentsEnabled ||
+    !isBizumMarket(restaurant.countryCode, restaurant.currencyCode) ||
+    !isRestaurantBizumCredentialsReady(restaurant.bizumCredentials)
+  ) {
+    return null;
+  }
+  return toRestaurantBizumRuntimeConfig(restaurant.bizumCredentials!);
 }
 
 export async function getRestaurantStripeRuntimeConfigByRestaurantId(
@@ -926,6 +1053,63 @@ export async function upsertRestaurantEasypaisaCredentials(params: {
     },
   });
   return easypaisaDto(row);
+}
+
+export async function upsertRestaurantBizumCredentials(params: {
+  restaurantId: string;
+  merchantCode: string;
+  terminal: string;
+  secretKey?: string;
+  mode: string;
+  isVerified: boolean;
+}) {
+  const existing = await db.restaurantBizumCredentials.findUnique({
+    where: { restaurantId: params.restaurantId },
+  });
+  const secretKey =
+    params.secretKey?.trim() ||
+    (existing ? decryptSecret(existing.secretKeyEnc) : '');
+  if (!secretKey) {
+    throw new Error('Secret key is required.');
+  }
+
+  const row = await db.restaurantBizumCredentials.upsert({
+    where: { restaurantId: params.restaurantId },
+    create: {
+      restaurantId: params.restaurantId,
+      merchantCode: params.merchantCode.trim(),
+      terminal: params.terminal.trim(),
+      secretKeyEnc: encryptSecret(secretKey),
+      mode: normalizeBizumMode(params.mode),
+      isVerified: params.isVerified,
+      lastVerifiedAt: params.isVerified ? new Date() : null,
+    },
+    update: {
+      merchantCode: params.merchantCode.trim(),
+      terminal: params.terminal.trim(),
+      secretKeyEnc: encryptSecret(secretKey),
+      mode: normalizeBizumMode(params.mode),
+      isVerified: params.isVerified,
+      lastVerifiedAt: params.isVerified ? new Date() : null,
+    },
+  });
+
+  if (params.isVerified) {
+    await db.restaurant.update({
+      where: { id: params.restaurantId },
+      data: { bizumPaymentsEnabled: true },
+    });
+  }
+
+  return bizumDto(row);
+}
+
+export async function deleteRestaurantBizumCredentials(restaurantId: string) {
+  await db.restaurantBizumCredentials.deleteMany({ where: { restaurantId } });
+  await db.restaurant.updateMany({
+    where: { id: restaurantId },
+    data: { bizumPaymentsEnabled: false },
+  });
 }
 
 export async function deleteRestaurantPayPalCredentials(restaurantId: string) {

@@ -22,9 +22,9 @@ export type WalletOrderIntentResult = {
   ticketNumber?: number | null;
 };
 
-async function fulfillWalletOrderIntent(params: {
+export async function fulfillWalletOrderIntent(params: {
   intentKey: string;
-  paymentMethod: 'JazzCash' | 'Easypaisa';
+  paymentMethod: 'JazzCash' | 'Easypaisa' | 'Bizum';
   providerTxnId: string;
   baseUrl: string;
 }): Promise<WalletOrderIntentResult> {
