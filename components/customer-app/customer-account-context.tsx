@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -50,15 +51,26 @@ type CustomerAccountContextValue = {
 const CustomerAccountContext =
   createContext<CustomerAccountContextValue | null>(null);
 
-export function CustomerAccountProvider({ children }: { children: ReactNode }) {
-  const [restaurantSlug, setRestaurantSlug] = useState<string | null>(null);
+export function CustomerAccountProvider({
+  children,
+  initialSlug = null,
+  initialThemePrimaryColor = null,
+}: {
+  children: ReactNode;
+  initialSlug?: string | null;
+  initialThemePrimaryColor?: string | null;
+}) {
+  const [restaurantSlug, setRestaurantSlug] = useState<string | null>(
+    initialSlug?.trim() || null
+  );
   const [themePrimaryColor, setThemePrimaryColor] = useState<string | null>(
-    null
+    initialThemePrimaryColor
   );
   const [account, setAccount] = useState<CustomerAccountInfo | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetView, setSheetView] = useState<CustomerSheetView>('account');
+  const sessionRequestRef = useRef(0);
 
   const setRestaurantContext = useCallback(
     (opts: {
@@ -94,22 +106,31 @@ export function CustomerAccountProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     if (!restaurantSlug) {
       setAccount(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
+    const requestId = ++sessionRequestRef.current;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 10000);
     try {
       const res = await fetch(
         `/api/customer-auth/session?restaurantSlug=${encodeURIComponent(restaurantSlug)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store', signal: controller.signal }
       );
       const json = (await res.json().catch(() => ({}))) as {
         data?: { account?: CustomerAccountInfo | null };
       };
+      if (requestId !== sessionRequestRef.current) return;
       setAccount(json?.data?.account ?? null);
     } catch {
+      if (requestId !== sessionRequestRef.current) return;
       setAccount(null);
     } finally {
-      setLoading(false);
+      window.clearTimeout(timeoutId);
+      if (requestId === sessionRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [restaurantSlug]);
 

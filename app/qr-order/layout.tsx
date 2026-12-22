@@ -6,7 +6,7 @@ import './qr-order.css';
 
 export default function QrOrderLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="qr-order-root">
+    <div className="qr-order-root w-full">
       <QrOrderLightTheme />
       {children}
     </div>

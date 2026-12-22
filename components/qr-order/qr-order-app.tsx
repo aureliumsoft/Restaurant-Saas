@@ -4,15 +4,20 @@ import { IconBrandGoogleFilled } from '@tabler/icons-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowRight,
   Bell,
   Check,
   ClipboardList,
+  Home,
+  LayoutGrid,
   Loader2,
   Minus,
   Plus,
   QrCode,
   Receipt,
+  Search,
   ShoppingBag,
+  ShoppingCart,
 } from 'lucide-react';
 import {
   useCallback,
@@ -22,7 +27,6 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 
@@ -71,6 +75,8 @@ import { qrOrderCartStorageKey, qrOrderTableDeepLink } from '@/lib/qr-order-path
 import {
   buildCustomerLightSurfaceVars,
   buildThemeCssVars,
+  getThemePrimaryForeground,
+  normalizeThemePrimaryColor,
 } from '@/lib/restaurant-theme';
 import {
   parseRestaurantServiceCharges,
@@ -80,7 +86,16 @@ import {
 import type { TableOrderDisplayStatus } from '@/lib/table-guest-status';
 import { cn } from '@/lib/utils';
 
-type Screen = 'gate' | 'signin' | 'home' | 'menu' | 'cart' | 'track' | 'bill' | 'success';
+type Screen =
+  | 'gate'
+  | 'signin'
+  | 'home'
+  | 'menu'
+  | 'cart'
+  | 'track'
+  | 'staff'
+  | 'bill'
+  | 'success';
 
 type CartModifierSelection = {
   attributeGroupId: string;
@@ -188,16 +203,8 @@ type TableSessionData = {
   orders: SessionOrder[];
 };
 
-type FlyRect = { left: number; top: number; width: number; height: number };
-
-type FlyPiece = {
-  id: string;
-  from: FlyRect;
-  to: FlyRect;
-  imageUrl: string | null;
-};
-
 const PRODUCT_GRID = 'qr-order-product-grid';
+const ALL_CATEGORY_ID = 'all';
 
 type Props = {
   slug: string;
@@ -211,10 +218,10 @@ type Props = {
 };
 
 const PAGE_MOTION = {
-  initial: { opacity: 1, x: 28 },
+  initial: { opacity: 1, x: 0 },
   animate: { opacity: 1, x: 0 },
-  exit: { opacity: 1, x: -20 },
-  transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+  exit: { opacity: 1, x: 0 },
+  transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
 };
 
 function modifiersSignature(
@@ -254,12 +261,6 @@ function saveCart(key: string, cart: CartLine[]) {
   }
 }
 
-function tableLabel(name: string | undefined, fallback: string) {
-  const raw = name?.trim() ?? '';
-  if (!raw) return fallback;
-  return /^(table|mesa)\b/i.test(raw) ? raw : `${fallback} ${raw}`;
-}
-
 function statusLabel(
   status: TableOrderDisplayStatus,
   t: (key: string) => string
@@ -292,19 +293,30 @@ export function QrOrderApp({
 }: Props) {
   const { t, i18n } = useTranslation();
   const uiLang = normalizeUiLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const { account, loading: accountLoading } = useCustomerAccount();
+  const {
+    account,
+    loading: accountLoading,
+    restaurantSlug: accountSlug,
+  } = useCustomerAccount();
+  const sessionPending = !accountSlug || accountLoading;
+  const tRef = useRef(t);
+  tRef.current = t;
   const { formatMoney } = useRestaurantRegional(slug);
   const cartKey = qrOrderCartStorageKey(slug, branchId, tableId || 'none');
   const cartBarRef = useRef<HTMLDivElement | null>(null);
-  const cartFlyTargetRef = useRef<HTMLSpanElement | null>(null);
+  const cartFlyTargetRef = useRef<HTMLButtonElement | null>(null);
   const lastFlyOriginRef = useRef<DOMRect | null>(null);
+  const flyGhostRef = useRef<HTMLDivElement | null>(null);
+  const flyAnimRef = useRef<Animation | null>(null);
+  const cartBumpTimerRef = useRef<number | null>(null);
   const landingRef = useRef<Screen | null>(null);
 
   const [screen, setScreen] = useState<Screen>('gate');
   const [session, setSession] = useState<TableSessionData | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const [activeCategoryId, setActiveCategoryId] = useState<string>(ALL_CATEGORY_ID);
+  const [menuQuery, setMenuQuery] = useState('');
   const [customizeProduct, setCustomizeProduct] = useState<QrMenuProduct | null>(
     null
   );
@@ -315,27 +327,42 @@ export function QrOrderApp({
   const [placing, setPlacing] = useState(false);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
   const [sendingStaff, setSendingStaff] = useState(false);
+  const [sendingBill, setSendingBill] = useState(false);
   const [staffSubmitted, setStaffSubmitted] = useState(false);
   const [billFlash, setBillFlash] = useState(false);
-  const [fly, setFly] = useState<FlyPiece | null>(null);
+  const [bannerIndex, setBannerIndex] = useState(0);
   const [cartBump, setCartBump] = useState(false);
-  const [flyMounted, setFlyMounted] = useState(false);
 
   useEffect(() => {
-    setFlyMounted(true);
+    return () => {
+      flyAnimRef.current?.cancel();
+      flyGhostRef.current?.remove();
+      if (cartBumpTimerRef.current != null) {
+        window.clearTimeout(cartBumpTimerRef.current);
+      }
+    };
   }, []);
 
-  const signedIn = Boolean(account);
+  const signedIn = Boolean(account) && !sessionPending;
   const returningVisit =
     Boolean(tableId) && hasKioskQrTableVisit(slug, tableId);
+  const activeScreen: Screen = sessionPending
+    ? 'gate'
+    : !account
+      ? 'signin'
+      : screen === 'gate' || screen === 'signin'
+        ? (landingRef.current ??
+          (returningVisit ? 'home' : 'menu'))
+        : screen;
   const deferProducts =
     !signedIn ||
-    screen === 'signin' ||
-    screen === 'gate' ||
-    screen === 'home' ||
-    screen === 'track' ||
-    screen === 'bill' ||
-    screen === 'success';
+    activeScreen === 'signin' ||
+    activeScreen === 'gate' ||
+    activeScreen === 'home' ||
+    activeScreen === 'track' ||
+    activeScreen === 'staff' ||
+    activeScreen === 'bill' ||
+    activeScreen === 'success';
 
   const categoryItemsUrl = useCallback(
     (id: string, page: number, limit: number) =>
@@ -366,12 +393,51 @@ export function QrOrderApp({
     [categories]
   );
 
+  const menuSearch = menuQuery.trim().toLowerCase();
+  const visibleCategories = useMemo(() => {
+    const scoped =
+      activeCategoryId === ALL_CATEGORY_ID
+        ? categories
+        : categories.filter((category) => category.id === activeCategoryId);
+    if (!menuSearch) return scoped;
+    return scoped.map((category) => ({
+      ...category,
+      items: category.items.filter((item) =>
+        resolveBilingualText(item.name, uiLang)
+          .toLowerCase()
+          .includes(menuSearch)
+      ),
+    }));
+  }, [activeCategoryId, categories, menuSearch, uiLang]);
+
   const themePrimary =
     (restaurantMeta?.themePrimaryColor as string | null) ?? themePrimaryColor;
+  const resolvedPrimary =
+    normalizeThemePrimaryColor(themePrimary) ?? '#111111';
+  const resolvedPrimaryFg = getThemePrimaryForeground(resolvedPrimary);
   const themeVars = {
     ...buildCustomerLightSurfaceVars(themePrimary),
     ...buildThemeCssVars(themePrimary),
+    '--primary': resolvedPrimary,
+    '--primary-foreground': resolvedPrimaryFg,
+    '--qr-nav': resolvedPrimary,
+    '--qr-nav-fg': resolvedPrimaryFg,
   } as CSSProperties;
+  const menuBanners = useMemo(() => {
+    const urls: string[] = [];
+    const listed = restaurantMeta?.menuBannerUrls;
+    if (Array.isArray(listed)) {
+      for (const url of listed) {
+        if (typeof url === 'string' && url.trim()) urls.push(url.trim());
+      }
+    }
+    const main =
+      typeof restaurantMeta?.mainBannerUrl === 'string'
+        ? restaurantMeta.mainBannerUrl.trim()
+        : '';
+    if (main && !urls.includes(main)) urls.push(main);
+    return urls;
+  }, [restaurantMeta]);
 
   const serviceCharges = (restaurantMeta?.serviceCharges ??
     parseRestaurantServiceCharges(undefined)) as RestaurantServiceCharges;
@@ -383,6 +449,17 @@ export function QrOrderApp({
     String(restaurantMeta?.name ?? restaurantName) || restaurantName;
   const displayLogo =
     (restaurantMeta?.logoUrl as string | null) ?? logoUrl;
+
+  useEffect(() => {
+    if (menuBanners.length <= 1) {
+      setBannerIndex(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setBannerIndex((prev) => (prev + 1) % menuBanners.length);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [menuBanners.length]);
 
   useEffect(() => {
     setCart(loadCart(cartKey));
@@ -404,34 +481,39 @@ export function QrOrderApp({
       branchId,
       auth: '1',
     });
-    const res = await fetch(`/api/kiosk/table-session?${qs.toString()}`, {
-      cache: 'no-store',
-    });
-    const body = (await res.json().catch(() => ({}))) as {
-      data?: TableSessionData;
-      error?: string;
-    };
-    if (!res.ok) {
-      setAccessError(
-        typeof body.error === 'string'
-          ? body.error
-          : t('kiosk.tableHub.accessDenied')
-      );
-      return;
+    try {
+      const res = await fetch(`/api/kiosk/table-session?${qs.toString()}`, {
+        cache: 'no-store',
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        data?: TableSessionData;
+        error?: string;
+      };
+      if (!res.ok) {
+        setAccessError(
+          typeof body.error === 'string'
+            ? body.error
+            : tRef.current('kiosk.tableHub.accessDenied')
+        );
+        return;
+      }
+      setAccessError(null);
+      if (body.data) {
+        setSession(body.data);
+        if (body.data.staffRequestOpen) setStaffSubmitted(true);
+        setBillFlash(Boolean(body.data.billRequestOpen));
+      }
+    } catch {
+      setAccessError(tRef.current('kiosk.tableHub.accessDenied'));
     }
-    setAccessError(null);
-    if (body.data) {
-      setSession(body.data);
-      if (body.data.staffRequestOpen) setStaffSubmitted(true);
-    }
-  }, [slug, tableId, branchId, t]);
+  }, [slug, tableId, branchId]);
 
   useEffect(() => {
     if (!tableId) {
       setScreen('signin');
       return;
     }
-    if (accountLoading) {
+    if (sessionPending) {
       setScreen('gate');
       return;
     }
@@ -440,7 +522,7 @@ export function QrOrderApp({
       return;
     }
     void loadSession();
-  }, [account, accountLoading, loadSession, tableId]);
+  }, [account, sessionPending, loadSession, tableId]);
 
   useEffect(() => {
     if (!tableId || !account || accessError) return;
@@ -463,8 +545,12 @@ export function QrOrderApp({
   }, [account, loadSession, tableId]);
 
   useEffect(() => {
-    if (!activeCategoryId && categories[0]?.id) {
-      setActiveCategoryId(categories[0].id);
+    if (
+      activeCategoryId !== ALL_CATEGORY_ID &&
+      categories.length > 0 &&
+      !categories.some((category) => category.id === activeCategoryId)
+    ) {
+      setActiveCategoryId(ALL_CATEGORY_ID);
     }
   }, [activeCategoryId, categories]);
 
@@ -486,51 +572,142 @@ export function QrOrderApp({
     (product.hasImage ? customerMenuItemImageUrl(product.id, { slug }) : null) ||
     customerMenuItemImageUrl(product.id, { slug });
 
+  const bumpCart = () => {
+    setCartBump(true);
+    if (cartBumpTimerRef.current != null) {
+      window.clearTimeout(cartBumpTimerRef.current);
+    }
+    cartBumpTimerRef.current = window.setTimeout(() => {
+      setCartBump(false);
+      cartBumpTimerRef.current = null;
+    }, 320);
+  };
+
   const spawnFly = (product: QrMenuProduct, origin?: DOMRect | null) => {
-    const bump = () => {
-      setCartBump(true);
-      window.setTimeout(() => setCartBump(false), 320);
-    };
-    const flySize = 56;
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      bumpCart();
+      return;
+    }
+
     const readTarget = () =>
-      cartFlyTargetRef.current?.getBoundingClientRect() ??
-      cartBarRef.current?.getBoundingClientRect() ??
-      null;
+      cartFlyTargetRef.current?.getBoundingClientRect() ?? null;
 
     const start = (attempt: number) => {
       const target = readTarget();
-      if (
-        (!target || target.width < 8 || target.height < 8) &&
-        attempt < 8
-      ) {
+      if ((!target || target.width < 8 || target.height < 8) && attempt < 12) {
         window.requestAnimationFrame(() => start(attempt + 1));
         return;
       }
-      if (!origin || !target || origin.width < 8 || origin.height < 8) {
-        bump();
+      if (!target || target.width < 8 || target.height < 8) {
+        bumpCart();
         return;
       }
-      const fromSize = Math.min(88, Math.max(48, Math.min(origin.width, origin.height)));
-      setFly({
-        id: `${product.id}-${Date.now()}`,
-        from: {
-          left: origin.left + origin.width / 2 - fromSize / 2,
-          top: origin.top + origin.height / 2 - fromSize / 2,
-          width: fromSize,
-          height: fromSize,
-        },
-        to: {
-          left: target.left + target.width / 2 - flySize / 2,
-          top: target.top + target.height / 2 - flySize / 2,
-          width: flySize,
-          height: flySize,
-        },
-        imageUrl: productFlyImage(product),
-      });
-      window.setTimeout(() => {
-        setFly(null);
-        bump();
-      }, 620);
+
+      const fromRect =
+        origin && origin.width >= 8 && origin.height >= 8 ? origin : null;
+      const size = fromRect
+        ? Math.max(40, Math.min(72, Math.min(fromRect.width, fromRect.height) * 0.7))
+        : 52;
+      const startLeft = fromRect
+        ? fromRect.left + fromRect.width / 2 - size / 2
+        : Math.max(16, window.innerWidth * 0.5 - size / 2);
+      const startTop = fromRect
+        ? fromRect.top + fromRect.height / 2 - size / 2
+        : Math.max(16, window.innerHeight * 0.38 - size / 2);
+      const endLeft = target.left + target.width / 2 - size / 2;
+      const endTop = target.top + target.height / 2 - size / 2;
+      const dx = endLeft - startLeft;
+      const dy = endTop - startTop;
+
+      flyAnimRef.current?.cancel();
+      flyGhostRef.current?.remove();
+
+      const ghost = document.createElement('div');
+      ghost.setAttribute('aria-hidden', 'true');
+      ghost.className = 'qr-order-fly-ghost';
+      Object.assign(ghost.style, {
+        position: 'fixed',
+        left: `${startLeft}px`,
+        top: `${startTop}px`,
+        width: `${size}px`,
+        height: `${size}px`,
+        zIndex: '2147483000',
+        borderRadius: '16px',
+        overflow: 'hidden',
+        pointerEvents: 'none',
+        boxShadow: '0 12px 28px rgba(17,17,17,0.22)',
+        background: '#ffffff',
+        margin: '0',
+        padding: '0',
+        transform: 'translate3d(0,0,0) scale(1)',
+        opacity: '1',
+        willChange: 'transform, opacity',
+      } as CSSStyleDeclaration);
+
+      const imageUrl = productFlyImage(product);
+      if (imageUrl) {
+        const img = document.createElement('img');
+        img.src = imageUrl;
+        img.alt = '';
+        img.draggable = false;
+        Object.assign(img.style, {
+          width: '100%',
+          height: '100%',
+          objectFit: 'contain',
+          display: 'block',
+          background: '#ffffff',
+        } as CSSStyleDeclaration);
+        ghost.appendChild(img);
+      }
+
+      document.body.appendChild(ghost);
+      flyGhostRef.current = ghost;
+      void ghost.offsetWidth;
+
+      const midX = dx * 0.42;
+      const midY = dy * 0.28 - Math.min(72, Math.abs(dy) * 0.22 + 24);
+      const anim = ghost.animate(
+        [
+          {
+            transform: 'translate3d(0px, 0px, 0) scale(1)',
+            opacity: 1,
+          },
+          {
+            transform: `translate3d(${midX}px, ${midY}px, 0) scale(0.82)`,
+            opacity: 1,
+            offset: 0.55,
+          },
+          {
+            transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.28)`,
+            opacity: 0.15,
+          },
+        ],
+        {
+          duration: 680,
+          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+          fill: 'forwards',
+        }
+      );
+      flyAnimRef.current = anim;
+      anim.finished
+        .then(() => {
+          if (flyGhostRef.current === ghost) {
+            ghost.remove();
+            flyGhostRef.current = null;
+            flyAnimRef.current = null;
+          }
+          bumpCart();
+        })
+        .catch(() => {
+          ghost.remove();
+          if (flyGhostRef.current === ghost) {
+            flyGhostRef.current = null;
+            flyAnimRef.current = null;
+          }
+        });
     };
 
     window.requestAnimationFrame(() => start(0));
@@ -540,7 +717,8 @@ export function QrOrderApp({
     product: QrMenuProduct,
     modifiers: CartModifierSelection[],
     variation: SelectedProductVariation | null,
-    origin?: DOMRect | null
+    origin?: DOMRect | null,
+    opts?: { skipFly?: boolean }
   ) => {
     const variationId = variation?.id ?? null;
     const signature = modifiersSignature(modifiers, variationId);
@@ -582,7 +760,9 @@ export function QrOrderApp({
       ];
     }
     persistCart(next);
-    spawnFly(product, origin ?? lastFlyOriginRef.current);
+    if (!opts?.skipFly) {
+      spawnFly(product, origin ?? lastFlyOriginRef.current);
+    }
   };
 
   const openProduct = async (
@@ -709,6 +889,7 @@ export function QrOrderApp({
 
   const sendRequest = async (type: 'SERVICE' | 'BILL') => {
     if (type === 'SERVICE') setSendingStaff(true);
+    if (type === 'BILL') setSendingBill(true);
     try {
       const res = await fetch('/api/kiosk/table-service-request', {
         method: 'POST',
@@ -740,57 +921,93 @@ export function QrOrderApp({
       return false;
     } finally {
       setSendingStaff(false);
+      setSendingBill(false);
     }
   };
 
   const activeOrders = (session?.orders ?? []).filter(
     (order) => order.displayStatus !== 'canceled'
   );
-  const tableName = tableLabel(session?.table?.name, t('table'));
+  const showInnerHeader =
+    activeScreen === 'cart' ||
+    activeScreen === 'track' ||
+    activeScreen === 'staff' ||
+    activeScreen === 'bill' ||
+    activeScreen === 'success';
 
   const header = (
-    <header className="qr-order-safe-top qr-order-header sticky top-0 z-20 border-b border-[#e2e8f0]/80 bg-white/90 pb-3 backdrop-blur">
-      <div className="flex items-center gap-3">
-        {screen !== 'home' &&
-        screen !== 'menu' &&
-        screen !== 'signin' &&
-        screen !== 'gate' ? (
+    <header className="qr-order-safe-top qr-order-header bg-white pb-3">
+      {showInnerHeader ? (
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f1f5f9]"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f3f3f1]"
             onClick={() =>
-              setScreen(screen === 'cart' ? 'menu' : returningVisit ? 'home' : 'menu')
+              setScreen(
+                activeScreen === 'success'
+                  ? returningVisit
+                    ? 'home'
+                    : 'menu'
+                  : 'menu'
+              )
             }
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-        ) : null}
-        {displayLogo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={displayLogo}
-            alt=""
-            className="h-10 w-10 rounded-xl object-cover"
-          />
-        ) : (
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <QrCode className="h-5 w-5" />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{displayName}</p>
-          <p className="truncate text-xs text-[#64748b]">
-            {tableName || t('qrOrder.scanTable')}
+          <p className="min-w-0 flex-1 text-center text-base font-semibold">
+            {activeScreen === 'cart'
+              ? t('cart')
+              : activeScreen === 'track'
+                ? t('qrOrder.navOrders')
+                : activeScreen === 'staff'
+                  ? t('kiosk.tableHub.staffRequest')
+                  : activeScreen === 'bill'
+                    ? t('kiosk.tableHub.billTitle')
+                    : t('qrOrder.orderPlaced')}
           </p>
+          <LanguageSwitcher variant="inline" tone="light" />
         </div>
-        <LanguageSwitcher variant="inline" tone="light" />
-      </div>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          {displayLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={displayLogo}
+              alt={displayName}
+              className="h-10 w-auto max-w-[min(11rem,46vw)] object-contain object-left sm:h-11"
+            />
+          ) : (
+            <span className="min-w-0 truncate text-sm font-bold">
+              {displayName}
+            </span>
+          )}
+          <div className="min-w-0 flex-1" />
+          <LanguageSwitcher variant="inline" tone="light" />
+          <button
+            ref={cartFlyTargetRef}
+            type="button"
+            className={cn(
+              'relative flex h-10 w-10 items-center justify-center rounded-full bg-[#f3f3f1]',
+              cartBump && 'qr-order-cart-bump'
+            )}
+            onClick={() => setScreen('cart')}
+            aria-label={t('cart')}
+          >
+            <ShoppingCart className="h-5 w-5" />
+            {cartCount > 0 ? (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[10px] font-bold text-white">
+                {cartCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      )}
     </header>
   );
 
   if (!tableId) {
     return (
-      <div className="qr-order-shell min-w-0 items-center justify-center bg-[#f4f6f8] p-6 text-center text-[#0f172a]">
+      <div className="qr-order-shell min-w-0 items-center justify-center bg-white p-6 text-center text-[#111111]">
         <p className="text-base font-semibold">{t('qrOrder.missingTable')}</p>
         <p className="mt-2 text-sm text-[#64748b]">{t('tableQrNotAvailable')}</p>
       </div>
@@ -799,7 +1016,7 @@ export function QrOrderApp({
 
   if (accessError) {
     return (
-      <div className="qr-order-shell min-w-0 bg-[#f4f6f8] text-[#0f172a]" style={themeVars}>
+      <div className="qr-order-shell min-w-0 bg-white text-[#111111]" style={themeVars}>
         {header}
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="text-base font-semibold">
@@ -812,11 +1029,11 @@ export function QrOrderApp({
   }
 
   return (
-    <div className="qr-order-shell relative min-w-0 bg-[#f4f6f8] text-[#0f172a]" style={themeVars}>
-      {screen !== 'signin' && screen !== 'gate' ? header : null}
+    <div className="qr-order-shell relative min-w-0 bg-white text-[#111111]" style={themeVars}>
+      {activeScreen !== 'signin' && activeScreen !== 'gate' ? header : null}
 
-      <AnimatePresence mode="wait">
-        {screen === 'gate' ? (
+      <AnimatePresence>
+        {activeScreen === 'gate' ? (
           <motion.div
             key="gate"
             className="flex flex-1 flex-col items-center justify-center gap-3 p-6"
@@ -827,13 +1044,13 @@ export function QrOrderApp({
           </motion.div>
         ) : null}
 
-        {screen === 'signin' ? (
+        {activeScreen === 'signin' ? (
           <motion.div
             key="signin"
             className="qr-order-screen-pad flex min-w-0 flex-1 flex-col pb-8 pt-10"
             {...PAGE_MOTION}
           >
-            <div className="mx-auto w-full max-w-md">
+            <div className="mx-auto flex w-full max-w-md flex-col items-center text-center">
               <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-3xl bg-primary text-primary-foreground shadow-lg shadow-primary/25">
                 <QrCode className="h-8 w-8" />
               </div>
@@ -859,15 +1076,17 @@ export function QrOrderApp({
           </motion.div>
         ) : null}
 
-        {screen === 'home' ? (
+        {activeScreen === 'home' ? (
           <motion.div
             key="home"
-            className="qr-order-screen-pad min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pb-10"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4"
             {...PAGE_MOTION}
           >
             <div>
-              <h1 className="text-2xl font-bold">{t('kiosk.tableHub.homeTitle')}</h1>
-              <p className="mt-1 text-sm text-[#64748b]">
+              <h1 className="max-w-[20rem] text-[clamp(1.55rem,6vw,2.15rem)] font-extrabold leading-[1.12] tracking-tight sm:max-w-xl">
+                {t('kiosk.tableHub.homeTitle')}
+              </h1>
+              <p className="mt-1 text-sm text-[#6b7280]">
                 {t('kiosk.tableHub.homeSubtitle')}
               </p>
             </div>
@@ -894,7 +1113,7 @@ export function QrOrderApp({
                   key={item.key}
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  className="flex h-32 flex-col items-start justify-between rounded-3xl border border-[#e2e8f0] bg-white p-4 text-left shadow-sm"
+                  className="flex h-32 flex-col items-start justify-between rounded-[1.6rem] bg-[#f6f6f4] p-4 text-left ring-1 ring-[#ecece8]"
                   onClick={item.onClick}
                 >
                   <span
@@ -913,10 +1132,8 @@ export function QrOrderApp({
                 whileTap={{ scale: 0.97 }}
                 disabled={sendingStaff}
                 className={cn(
-                  'flex h-32 flex-col items-start justify-between rounded-3xl border p-4 text-left shadow-sm',
-                  staffSubmitted
-                    ? 'border-emerald-200 bg-emerald-50'
-                    : 'border-[#e2e8f0] bg-white'
+                  'flex h-32 flex-col items-start justify-between rounded-[1.6rem] p-4 text-left',
+                  staffSubmitted ? 'bg-emerald-50' : 'bg-[#f6f6f4] ring-1 ring-[#ecece8]'
                 )}
                 onClick={() => void sendRequest('SERVICE')}
               >
@@ -946,20 +1163,10 @@ export function QrOrderApp({
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 className={cn(
-                  'flex h-32 flex-col items-start justify-between rounded-3xl border p-4 text-left shadow-sm',
-                  billFlash
-                    ? 'border-emerald-200 bg-emerald-50'
-                    : 'border-[#e2e8f0] bg-white'
+                  'flex h-32 flex-col items-start justify-between rounded-[1.6rem] p-4 text-left',
+                  billFlash ? 'bg-emerald-50' : 'bg-[#f6f6f4] ring-1 ring-[#ecece8]'
                 )}
-                onClick={() => {
-                  setScreen('bill');
-                  if (
-                    session?.dineInPaymentTiming === 'ON_LEAVE' &&
-                    (session.unpaidTotal ?? 0) > 0
-                  ) {
-                    void sendRequest('BILL');
-                  }
-                }}
+                onClick={() => setScreen('bill')}
               >
                 <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-50 text-violet-700">
                   {billFlash ? (
@@ -976,48 +1183,118 @@ export function QrOrderApp({
           </motion.div>
         ) : null}
 
-        {screen === 'menu' ? (
+        {activeScreen === 'menu' ? (
           <motion.div
             key="menu"
             className="flex min-h-0 min-w-0 flex-1 flex-col"
             {...PAGE_MOTION}
           >
-            {returningVisit ? (
-              <button
-                type="button"
-                className="px-4 py-2 text-left text-sm font-medium text-[#475569]"
-                onClick={() => setScreen('home')}
-              >
-                {t('kiosk.tableHub.backToHome')}
-              </button>
-            ) : null}
-            <div className="qr-order-category-strip qr-order-menu-pad">
-              {categoriesLoading && categories.length === 0 ? (
-                <>
-                  <CategoryPillSkeleton />
-                  <CategoryPillSkeleton />
-                  <CategoryPillSkeleton />
-                  <CategoryPillSkeleton />
-                </>
-              ) : (
-                categories.map((category) => (
-                  <button
-                    key={category.id}
-                    type="button"
-                    onClick={() => setActiveCategoryId(category.id)}
-                    className={cn(
-                      'shrink-0 rounded-full px-4 py-2 text-sm font-medium',
-                      activeCategoryId === category.id
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-white text-[#334155] ring-1 ring-[#e2e8f0]'
-                    )}
-                  >
-                    {resolveBilingualText(category.name, uiLang)}
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="qr-order-menu-pad min-h-0 min-w-0 flex-1 overflow-y-auto pb-28">
+            <div className="qr-order-menu-pad min-h-0 min-w-0 flex-1 overflow-y-auto qr-order-nav-pad">
+              <h1 className="max-w-[20rem] text-[clamp(1.55rem,6vw,2.15rem)] font-extrabold leading-[1.12] tracking-tight text-[#111111] sm:max-w-xl">
+                {t('qrOrder.menuHeadline')}
+              </h1>
+              <label className="qr-order-search mt-4">
+                <Search className="h-4 w-4 text-[#9ca3af]" />
+                <input
+                  value={menuQuery}
+                  onChange={(event) => setMenuQuery(event.target.value)}
+                  placeholder={t('qrOrder.search')}
+                  aria-label={t('searchProducts')}
+                />
+              </label>
+              {menuBanners.length > 0 ? (
+                <div className="qr-order-banner mt-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={menuBanners[bannerIndex] ?? menuBanners[0]}
+                    alt={t('restaurantBannerAlt', { name: displayName })}
+                    className="h-36 w-full object-cover sm:h-44"
+                  />
+                  {menuBanners.length > 1 ? (
+                    <div className="flex justify-center gap-1.5 py-2">
+                      {menuBanners.map((url, index) => (
+                        <button
+                          key={`${url}-${index}`}
+                          type="button"
+                          aria-label={`${index + 1}`}
+                          className={cn(
+                            'h-1.5 rounded-full transition-all',
+                            index === bannerIndex
+                              ? 'w-5 bg-primary'
+                              : 'w-1.5 bg-[#d4d4d0]'
+                          )}
+                          onClick={() => setBannerIndex(index)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="mt-5 flex items-end justify-between gap-3">
+                <h2 className="text-base font-bold">{t('qrOrder.category')}</h2>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-[#9ca3af]"
+                  onClick={() => setActiveCategoryId(ALL_CATEGORY_ID)}
+                >
+                  {t('qrOrder.seeAll')}
+                </button>
+              </div>
+              <div className="qr-order-category-strip mt-3">
+                {categoriesLoading && categories.length === 0 ? (
+                  <>
+                    <CategoryPillSkeleton />
+                    <CategoryPillSkeleton />
+                    <CategoryPillSkeleton />
+                    <CategoryPillSkeleton />
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveCategoryId(ALL_CATEGORY_ID)}
+                      className={cn(
+                        'qr-order-cat-chip',
+                        activeCategoryId === ALL_CATEGORY_ID && 'is-active'
+                      )}
+                    >
+                      <span className="qr-order-cat-icon">
+                        <LayoutGrid className="h-4 w-4" />
+                      </span>
+                      {t('allCategories')}
+                    </button>
+                    {categories.map((category) => {
+                      const name = resolveBilingualText(category.name, uiLang);
+                      const isActive = activeCategoryId === category.id;
+                      return (
+                        <button
+                          key={category.id}
+                          type="button"
+                          onClick={() => setActiveCategoryId(category.id)}
+                          className={cn(
+                            'qr-order-cat-chip',
+                            isActive && 'is-active'
+                          )}
+                        >
+                          <span className="qr-order-cat-icon">
+                            {category.imageUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={category.imageUrl}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              name.charAt(0).toUpperCase()
+                            )}
+                          </span>
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
               {menuError ? (
                 <p className="py-10 text-center text-sm text-red-600">{menuError}</p>
               ) : null}
@@ -1028,84 +1305,99 @@ export function QrOrderApp({
                   gridClassName={PRODUCT_GRID}
                 />
               ) : (
-                categories
-                  .filter(
-                    (category) =>
-                      !activeCategoryId || category.id === activeCategoryId
-                  )
-                  .map((category) => {
-                    const isCategoryLoading =
-                      category.loading ||
-                      (!category.loaded && category.items.length === 0);
-                    return (
-                      <section key={category.id} className="mb-6">
-                        <h2 className="mb-3 text-base font-bold text-primary">
-                          {resolveBilingualText(category.name, uiLang)}
+                visibleCategories.map((category) => {
+                  const isCategoryLoading =
+                    category.loading ||
+                    (!category.loaded && category.items.length === 0 && !menuSearch);
+                  if (
+                    menuSearch &&
+                    category.loaded &&
+                    category.items.length === 0
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <section key={category.id} className="mb-6">
+                      <div className="mb-3 flex items-end justify-between gap-3">
+                        <h2 className="text-base font-bold">
+                          {activeCategoryId === ALL_CATEGORY_ID
+                            ? resolveBilingualText(category.name, uiLang)
+                            : t('qrOrder.popularFood')}
                         </h2>
-                        {isCategoryLoading ? (
-                          <ProductCardSkeletonGrid
-                            count={4}
-                            variant="online"
-                            gridClassName={PRODUCT_GRID}
-                          />
-                        ) : (
-                          <div className={PRODUCT_GRID}>
-                            {category.items.map((item) => {
-                              const product = {
-                                ...item,
-                                categoryId: category.id,
-                              };
-                              const qty = cart
-                                .filter((line) => line.menuItemId === product.id)
-                                .reduce((sum, line) => sum + line.quantity, 0);
-                              return (
-                                <motion.button
-                                  key={product.id}
-                                  type="button"
-                                  whileTap={{ scale: 0.98 }}
-                                  className="qr-order-product-card overflow-hidden rounded-3xl border border-[#e2e8f0] bg-white text-left text-[#0f172a] shadow-sm"
-                                  onClick={(event) => {
-                                    const rect = (
-                                      event.currentTarget.querySelector('img') ??
-                                      event.currentTarget
-                                    ).getBoundingClientRect();
-                                    void openProduct(product, rect);
-                                  }}
-                                >
-                                  <div className="relative aspect-[4/3] bg-[#f1f5f9]">
-                                    <LazyMenuProductImage
-                                      src={
-                                        product.imageUrl ||
-                                        (product.hasImage
-                                          ? customerMenuItemImageUrl(
-                                              product.id,
-                                              { slug }
-                                            )
-                                          : null)
-                                      }
-                                      hasImage={product.hasImage}
-                                      alt={resolveBilingualText(
-                                        product.name,
-                                        uiLang
-                                      )}
-                                      className="h-full w-full object-cover"
-                                    />
-                                    {qty > 0 ? (
-                                      <motion.span
-                                        key={qty}
-                                        initial={{ scale: 0.6 }}
-                                        animate={{ scale: 1 }}
-                                        className="absolute right-2 top-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground"
-                                      >
-                                        {qty}
-                                      </motion.span>
-                                    ) : null}
-                                  </div>
-                                  <div className="p-3">
+                      </div>
+                      {isCategoryLoading ? (
+                        <ProductCardSkeletonGrid
+                          count={4}
+                          variant="online"
+                          gridClassName={PRODUCT_GRID}
+                        />
+                      ) : category.items.length === 0 ? (
+                        <p className="py-8 text-center text-sm text-[#6b7280]">
+                          {t('noProductsInCategory')}
+                        </p>
+                      ) : (
+                        <div className={PRODUCT_GRID}>
+                          {category.items.map((item) => {
+                            const product = {
+                              ...item,
+                              categoryId: category.id,
+                            };
+                            const qty = cart
+                              .filter((line) => line.menuItemId === product.id)
+                              .reduce((sum, line) => sum + line.quantity, 0);
+                            return (
+                              <motion.button
+                                key={product.id}
+                                type="button"
+                                whileTap={{ scale: 0.98 }}
+                                className="qr-order-product-card text-[#111111]"
+                                onClick={(event) => {
+                                  const photo =
+                                    event.currentTarget.querySelector(
+                                      '.qr-order-product-photo'
+                                    );
+                                  const rect = (
+                                    photo ?? event.currentTarget
+                                  ).getBoundingClientRect();
+                                  void openProduct(product, rect);
+                                }}
+                              >
+                                <div className="qr-order-product-photo relative">
+                                  <LazyMenuProductImage
+                                    src={
+                                      product.imageUrl ||
+                                      (product.hasImage
+                                        ? customerMenuItemImageUrl(
+                                            product.id,
+                                            { slug }
+                                          )
+                                        : null)
+                                    }
+                                    hasImage={product.hasImage}
+                                    alt={resolveBilingualText(
+                                      product.name,
+                                      uiLang
+                                    )}
+                                    className="h-full w-full bg-transparent object-contain"
+                                  />
+                                  {qty > 0 ? (
+                                    <motion.span
+                                      key={qty}
+                                      initial={{ scale: 0.6 }}
+                                      animate={{ scale: 1 }}
+                                      className="absolute right-3 top-3 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground"
+                                    >
+                                      {qty}
+                                    </motion.span>
+                                  ) : null}
+                                </div>
+                                <div className="flex items-end justify-between gap-2 px-3 pb-3 pt-1">
+                                  <div className="min-w-0">
                                     <p className="line-clamp-2 text-sm font-semibold">
-                                      {resolveBilingualText(product.name, uiLang)}
+                                      {resolveBilingualText(product.name, uiLang)}{' '}
+                                      <ArrowRight className="mb-0.5 inline h-3.5 w-3.5" />
                                     </p>
-                                    <p className="mt-1 text-sm font-bold text-primary">
+                                    <p className="mt-0.5 text-xs font-semibold text-[#3f3f46]">
                                       {formatMoney(
                                         effectiveUnitPrice(
                                           product.price,
@@ -1114,33 +1406,45 @@ export function QrOrderApp({
                                       )}
                                     </p>
                                   </div>
-                                </motion.button>
-                              );
-                            })}
-                            {category.loading ? (
-                              <ProductCardSkeletonGrid
-                                count={2}
-                                variant="online"
-                                gridClassName="contents"
-                              />
-                            ) : null}
-                          </div>
-                        )}
-                      </section>
-                    );
-                  })
+                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                    <ShoppingCart className="h-4 w-4" />
+                                  </span>
+                                </div>
+                              </motion.button>
+                            );
+                          })}
+                          {category.loading ? (
+                            <ProductCardSkeletonGrid
+                              count={2}
+                              variant="online"
+                              gridClassName="contents"
+                            />
+                          ) : null}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })
               )}
+              {menuSearch &&
+              visibleCategories.every(
+                (category) =>
+                  category.loaded && category.items.length === 0
+              ) ? (
+                <p className="py-8 text-center text-sm text-[#6b7280]">
+                  {t('noProductsInCategory')}
+                </p>
+              ) : null}
             </div>
           </motion.div>
         ) : null}
 
-        {screen === 'cart' ? (
+        {activeScreen === 'cart' ? (
           <motion.div
             key="cart"
-            className="qr-order-screen-pad min-w-0 flex-1 overflow-y-auto py-4 pb-32"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 overflow-y-auto py-4"
             {...PAGE_MOTION}
           >
-            <h1 className="text-xl font-bold">{t('cart')}</h1>
             {cart.length === 0 ? (
               <p className="mt-8 text-center text-sm text-[#64748b]">
                 {t('qrOrder.cartEmpty')}
@@ -1241,54 +1545,92 @@ export function QrOrderApp({
           </motion.div>
         ) : null}
 
-        {screen === 'track' ? (
+        {activeScreen === 'track' ? (
           <motion.div
             key="track"
-            className="qr-order-screen-pad min-w-0 flex-1 space-y-3 overflow-y-auto py-4 pb-10"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto py-4"
             {...PAGE_MOTION}
           >
-            <h1 className="text-xl font-bold">{t('kiosk.tableHub.trackOrder')}</h1>
             {activeOrders.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
+              <p className="rounded-[1.6rem] border border-dashed border-[#ecece8] bg-[#f7f7f5] p-6 text-center text-sm text-[#6b7280]">
                 {t('kiosk.tableHub.noOrders')}
               </p>
             ) : (
               activeOrders.map((order) => (
                 <div
                   key={order.id}
-                  className="rounded-2xl border border-[#e2e8f0] bg-white p-4"
+                  className="overflow-hidden rounded-[1.8rem] bg-[#f6f6f4] p-4 ring-1 ring-[#ecece8]"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">#{order.shortOrderId}</p>
-                      <p className="text-xs text-[#64748b]">
+                    <div className="rounded-full bg-white px-3 py-1.5">
+                      <p className="text-sm font-semibold">#{order.shortOrderId}</p>
+                      <p className="text-[11px] text-[#6b7280]">
                         {order.itemCount} {t('kiosk.tableHub.items')}
                       </p>
                     </div>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium">
+                    <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold">
                       {statusLabel(order.displayStatus, t)}
                     </span>
                   </div>
-                  <ul className="mt-2 space-y-0.5 text-sm text-[#475569]">
+                  <ul className="mt-4 space-y-1 rounded-[1.2rem] bg-white/90 px-3 py-3 text-sm text-[#3f3f46]">
                     {order.items.map((item, index) => (
                       <li key={`${order.id}-${index}`}>
                         {item.quantity}× {item.name}
                       </li>
                     ))}
                   </ul>
+                  <p className="mt-3 text-right text-sm font-bold">
+                    {formatMoney(order.total)}
+                  </p>
                 </div>
               ))
             )}
           </motion.div>
         ) : null}
 
-        {screen === 'bill' ? (
+        {activeScreen === 'staff' ? (
           <motion.div
-            key="bill"
-            className="qr-order-screen-pad min-w-0 flex-1 space-y-3 overflow-y-auto py-4 pb-10"
+            key="staff"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4"
             {...PAGE_MOTION}
           >
-            <h1 className="text-xl font-bold">{t('kiosk.tableHub.billTitle')}</h1>
+            <p className="text-sm text-[#6b7280]">
+              {t('kiosk.tableHub.servicesSubtitle')}
+            </p>
+            {staffSubmitted ? (
+              <p className="flex items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                <Check className="h-4 w-4" />
+                {t('kiosk.tableHub.staffRequestSubmitted')}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={sendingStaff || staffSubmitted}
+              onClick={() => void sendRequest('SERVICE')}
+              className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            >
+              {sendingStaff ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : staffSubmitted ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Bell className="h-4 w-4" />
+              )}
+              {sendingStaff
+                ? t('kiosk.tableHub.sending')
+                : staffSubmitted
+                  ? t('kiosk.tableHub.staffRequestSubmitted')
+                  : t('kiosk.tableHub.callStaff')}
+            </button>
+          </motion.div>
+        ) : null}
+
+        {activeScreen === 'bill' ? (
+          <motion.div
+            key="bill"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto py-4"
+            {...PAGE_MOTION}
+          >
             {billFlash ? (
               <motion.p
                 initial={{ scale: 0.96, opacity: 1 }}
@@ -1298,7 +1640,30 @@ export function QrOrderApp({
                 <Check className="h-4 w-4" />
                 {t('qrOrder.billRequested')}
               </motion.p>
-            ) : null}
+            ) : (
+              <p className="text-sm text-[#6b7280]">{t('qrOrder.requestBillHint')}</p>
+            )}
+            <button
+              type="button"
+              disabled={
+                sendingBill || billFlash || activeOrders.length === 0
+              }
+              onClick={() => void sendRequest('BILL')}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-60"
+            >
+              {sendingBill ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : billFlash ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Receipt className="h-4 w-4" />
+              )}
+              {sendingBill
+                ? t('kiosk.tableHub.sending')
+                : billFlash
+                  ? t('kiosk.tableHub.billRequest')
+                  : t('kiosk.tableHub.requestBill')}
+            </button>
             {activeOrders.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
                 {t('kiosk.tableHub.billEmpty')}
@@ -1346,10 +1711,10 @@ export function QrOrderApp({
           </motion.div>
         ) : null}
 
-        {screen === 'success' ? (
+        {activeScreen === 'success' ? (
           <motion.div
             key="success"
-            className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center"
+            className="qr-order-nav-pad flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center"
             {...PAGE_MOTION}
           >
             <motion.span
@@ -1374,83 +1739,97 @@ export function QrOrderApp({
         ) : null}
       </AnimatePresence>
 
-      {screen === 'menu' ? (
-        <motion.div
+      {signedIn &&
+      activeScreen !== 'gate' &&
+      activeScreen !== 'signin' ? (
+        <div
           ref={cartBarRef}
-          initial={{ y: 16, opacity: 1 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="qr-order-cart-bar qr-order-safe-bottom"
+          className="qr-order-bottom-nav qr-order-safe-bottom"
         >
-          <motion.button
-            type="button"
-            animate={cartBump ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-            className="qr-order-cart-inner h-14 rounded-2xl bg-primary px-4 text-primary-foreground shadow-lg"
-            onClick={() => setScreen('cart')}
+          <motion.nav
+            className="qr-order-bottom-nav-inner"
+            aria-label={t('qrOrder.navHome')}
           >
-            <span className="flex items-center gap-2 text-sm font-semibold">
-              <span
-                ref={cartFlyTargetRef}
-                className="flex h-8 w-8 items-center justify-center"
-              >
+            <button
+              type="button"
+              className={cn(
+                'qr-order-nav-btn',
+                (activeScreen === 'menu' || activeScreen === 'home') &&
+                  'is-active'
+              )}
+              onClick={() => setScreen('menu')}
+            >
+              <Home className="h-5 w-5" />
+              {activeScreen === 'menu' || activeScreen === 'home' ? (
+                <span className="text-xs font-semibold">{t('qrOrder.navHome')}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'qr-order-nav-btn',
+                activeScreen === 'cart' && 'is-active'
+              )}
+              onClick={() => setScreen('cart')}
+            >
+              <span className="relative flex h-5 w-5 items-center justify-center">
                 <ShoppingBag className="h-5 w-5" />
+                {cartCount > 0 ? (
+                  <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[10px] font-bold text-white">
+                    {cartCount}
+                  </span>
+                ) : null}
               </span>
-              <motion.span
-                key={cartCount}
-                initial={{ scale: 0.6 }}
-                animate={{ scale: 1 }}
-              >
-                {cartCount}
-              </motion.span>
-              {t('viewCart')}
-            </span>
-            <span className="text-sm font-bold">{formatMoney(cartGrandTotal)}</span>
-          </motion.button>
-        </motion.div>
+              {activeScreen === 'cart' ? (
+                <span className="text-xs font-semibold">{t('cart')}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'qr-order-nav-btn',
+                activeScreen === 'staff' && 'is-active'
+              )}
+              onClick={() => setScreen('staff')}
+              aria-label={t('kiosk.tableHub.staffRequest')}
+            >
+              <Bell className="h-5 w-5" />
+              {activeScreen === 'staff' ? (
+                <span className="text-xs font-semibold">
+                  {t('qrOrder.navStaff')}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'qr-order-nav-btn',
+                activeScreen === 'track' && 'is-active'
+              )}
+              onClick={() => setScreen('track')}
+            >
+              <ClipboardList className="h-5 w-5" />
+              {activeScreen === 'track' ? (
+                <span className="text-xs font-semibold">
+                  {t('qrOrder.navOrders')}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'qr-order-nav-btn',
+                activeScreen === 'bill' && 'is-active'
+              )}
+              onClick={() => setScreen('bill')}
+            >
+              <Receipt className="h-5 w-5" />
+            </button>
+          </motion.nav>
+        </div>
       ) : (
         <div ref={cartBarRef} className="hidden" />
       )}
-
-      {flyMounted
-        ? createPortal(
-            <AnimatePresence>
-              {fly ? (
-                <motion.div
-                  key={fly.id}
-                  className="pointer-events-none fixed left-0 top-0 z-[80] overflow-hidden rounded-2xl bg-white shadow-lg"
-                  initial={{
-                    x: fly.from.left,
-                    y: fly.from.top,
-                    width: fly.from.width,
-                    height: fly.from.height,
-                    opacity: 1,
-                    scale: 1,
-                  }}
-                  animate={{
-                    x: fly.to.left,
-                    y: fly.to.top,
-                    width: fly.to.width,
-                    height: fly.to.height,
-                    opacity: 0.2,
-                    scale: 0.55,
-                  }}
-                  transition={{ duration: 0.58, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  {fly.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={fly.imageUrl}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="h-full w-full bg-primary" />
-                  )}
-                </motion.div>
-              ) : null}
-            </AnimatePresence>,
-            document.body
-          )
-        : null}
 
       <ProductCustomizeDialog
         open={customizeOpen}
@@ -1520,13 +1899,20 @@ export function QrOrderApp({
             })),
           }));
           const times = Math.max(1, Math.floor(quantity));
-          for (let i = 0; i < times; i += 1) {
-            addToCart(customizeProduct, mapped, variation ?? null);
-          }
+          const product = customizeProduct;
+          const origin = lastFlyOriginRef.current;
           setCustomizeOpen(false);
           setCustomizeProduct(null);
           setCustomizeLoading(false);
           setCustomizeHydrating(false);
+          window.setTimeout(() => {
+            addToCart(product, mapped, variation ?? null, origin);
+            for (let i = 1; i < times; i += 1) {
+              addToCart(product, mapped, variation ?? null, origin, {
+                skipFly: true,
+              });
+            }
+          }, 220);
         }}
       />
     </div>

@@ -58,7 +58,10 @@ type Props = {
 
 export function QrOrderClient(props: Props) {
   return (
-    <CustomerAccountProvider>
+    <CustomerAccountProvider
+      initialSlug={props.slug}
+      initialThemePrimaryColor={props.themePrimaryColor}
+    >
       <QrOrderSlugSync
         slug={props.slug}
         themePrimaryColor={props.themePrimaryColor}

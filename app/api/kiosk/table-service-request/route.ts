@@ -8,7 +8,6 @@ import { getCustomerAccountSession } from '@/lib/customer-auth/session';
 import { db } from '@/lib/db';
 import { bindOrAssertTableGuest } from '@/lib/dining-table-guest';
 import { findDiningTableForBranch } from '@/lib/dining-tables-query';
-import { parseDineInPaymentTiming } from '@/lib/restaurant-dine-in-payment';
 import { publishRestaurantRealtime } from '@/lib/realtime/publish';
 
 const bodySchema = z.object({
@@ -48,7 +47,6 @@ export async function POST(req: NextRequest) {
       select: {
         id: true,
         dineInEnabled: true,
-        dineInPaymentTiming: true,
       },
     });
     if (!restaurant?.dineInEnabled) {
@@ -99,32 +97,19 @@ export async function POST(req: NextRequest) {
     });
     const tableBranchId = tableMeta?.branchId ?? resolvedBranchId;
 
-    const timing = parseDineInPaymentTiming(restaurant.dineInPaymentTiming);
-
     if (type === 'BILL') {
-      if (timing !== 'ON_LEAVE') {
-        return NextResponse.json(
-          { error: 'Bill request is only available when paying after kitchen.' },
-          { status: 409 }
-        );
-      }
-      const unpaid = await db.order.count({
+      const activeOrders = await db.order.count({
         where: {
           restaurantId: restaurant.id,
           diningTableId: table.id,
           status: {
             notIn: ['canceled', 'cancelled', 'failed', 'cancel'],
           },
-          payments: {
-            some: {
-              status: { equals: 'pending', mode: 'insensitive' },
-            },
-          },
         },
       });
-      if (unpaid === 0) {
+      if (activeOrders === 0) {
         return NextResponse.json(
-          { error: 'Nothing unpaid on this table.' },
+          { error: 'No orders on this table yet.' },
           { status: 409 }
         );
       }
