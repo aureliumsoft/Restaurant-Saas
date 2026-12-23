@@ -117,7 +117,10 @@ export async function fulfillWalletOrderIntent(params: {
 
   const res = await fetch(`${params.baseUrl}${parsed.endpoint}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-order-intent-key': params.intentKey,
+    },
     body: JSON.stringify({
       ...(typeof parsed.payload === 'object' && parsed.payload !== null
         ? parsed.payload

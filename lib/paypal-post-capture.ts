@@ -247,7 +247,10 @@ export async function applyPayPalPostCapture(opts: {
           } else if (claimedIntent.endpoint) {
             const res = await fetch(`${baseUrl}${claimedIntent.endpoint}`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-order-intent-key': intentKey,
+              },
               body: JSON.stringify({
                 ...(typeof claimedIntent.payload === 'object' &&
                 claimedIntent.payload !== null

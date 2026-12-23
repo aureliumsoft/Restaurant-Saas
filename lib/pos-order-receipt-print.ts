@@ -43,6 +43,12 @@ export type PrintPosOrderReceiptOptions = {
   grandTotal: number;
   paidAmount: number;
   paymentMode?: string;
+  /** Defaults to "paid". Pass "unpaid" when printing a customer bill before payment. */
+  paymentStatusLabel?: string;
+  /** When true, hides Paid / Change rows (useful for unpaid customer bills). */
+  hidePaidAndChange?: boolean;
+  /** HTML document title (defaults to "Order Receipt"). */
+  documentTitle?: string;
   currencyCode?: string;
   countryCode?: string;
   timeZone?: string | null;
@@ -73,6 +79,9 @@ export function printPosOrderReceipt(options: PrintPosOrderReceiptOptions) {
     grandTotal,
     paidAmount,
     paymentMode = 'cash',
+    paymentStatusLabel = 'paid',
+    hidePaidAndChange = false,
+    documentTitle = 'Order Receipt',
     currencyCode = DEFAULT_RESTAURANT_REGIONAL.currencyCode,
     countryCode = DEFAULT_RESTAURANT_REGIONAL.countryCode,
     timeZone,
@@ -122,7 +131,7 @@ export function printPosOrderReceipt(options: PrintPosOrderReceiptOptions) {
   const html = `<!doctype html>
 <html>
   <head>
-    <title>Order Receipt</title>
+    <title>${escapeHtml(documentTitle)}</title>
     <style>${getThermalReceiptDocumentCss()}</style>
   </head>
   <body>
@@ -133,7 +142,7 @@ export function printPosOrderReceipt(options: PrintPosOrderReceiptOptions) {
       <div class="receipt-line"><strong>Tracking ID:</strong> ${escapeHtml(orderRef)}</div>
       <div class="receipt-line"><strong>Mode:</strong> ${escapeHtml(orderMode)}</div>
       <div class="receipt-line"><strong>Payment:</strong> ${escapeHtml(paymentMethodLabel)}</div>
-      <div class="receipt-line"><strong>Status:</strong> paid</div>
+      <div class="receipt-line"><strong>Status:</strong> ${escapeHtml(paymentStatusLabel)}</div>
       ${tableLabel ? `<div class="receipt-line"><strong>Table:</strong> ${escapeHtml(tableLabel)}</div>` : ''}
       ${customerName ? `<div class="receipt-line"><strong>Customer:</strong> ${escapeHtml(customerName)}</div>` : ''}
       ${phoneLabel ? `<div class="receipt-line"><strong>Phone:</strong> ${escapeHtml(phoneLabel)}</div>` : ''}
@@ -153,9 +162,9 @@ export function printPosOrderReceipt(options: PrintPosOrderReceiptOptions) {
         ${serviceChargeAmount > 0 ? `<div><span>Service charge</span><span>${escapeHtml(money(serviceChargeAmount))}</span></div>` : ''}
         <div><span>Tax</span><span>${escapeHtml(money(taxAmount))}</span></div>
         <div><span>Discount</span><span>${escapeHtml(money(discountAmount))}</span></div>
-        <div><span>Paid</span><span>${escapeHtml(money(paidAmount))}</span></div>
-        <div><span>Change</span><span>${escapeHtml(money(changeAmount))}</span></div>
-        <div class="grand"><span>Total</span><span>${escapeHtml(money(grandTotal))}</span></div>
+        ${hidePaidAndChange ? '' : `<div><span>Paid</span><span>${escapeHtml(money(paidAmount))}</span></div>
+        <div><span>Change</span><span>${escapeHtml(money(changeAmount))}</span></div>`}
+        <div class="grand"><span>${hidePaidAndChange ? 'Amount Due' : 'Total'}</span><span>${escapeHtml(money(grandTotal))}</span></div>
       </div>
       <div class="sep"></div>
       <div class="center">Thank you!</div>

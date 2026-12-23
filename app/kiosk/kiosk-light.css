@@ -104,6 +104,9 @@
   overflow: hidden;
   grid-template-columns: minmax(0, 1fr) 200px;
 }
+.kiosk-pick-product-header {
+  flex-direction: column;
+}
 .kiosk-pick-side {
   min-height: 0;
   height: 100%;
@@ -277,6 +280,12 @@
 }
 @media (max-width: 720px) {
   .kiosk-pick-layout { grid-template-columns: minmax(0, 1fr) 148px; }
+}
+@media (min-width: 1280px) and (orientation: landscape) {
+  .kiosk-pick-product-header {
+    flex-direction: row;
+    align-items: flex-start;
+  }
 }
 
 .kiosk-name-field {

@@ -210,7 +210,10 @@ export async function processOrderIntentFromSession(
 
   const res = await fetch(`${baseUrl}${parsed.endpoint}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-order-intent-key': key,
+    },
     body: JSON.stringify({
       ...(typeof parsed.payload === 'object' && parsed.payload !== null
         ? parsed.payload

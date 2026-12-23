@@ -98,18 +98,30 @@ export async function POST(req: NextRequest) {
     const tableBranchId = tableMeta?.branchId ?? resolvedBranchId;
 
     if (type === 'BILL') {
-      const activeOrders = await db.order.count({
+      const unpaidOrders = await db.order.count({
         where: {
           restaurantId: restaurant.id,
           diningTableId: table.id,
           status: {
             notIn: ['canceled', 'cancelled', 'failed', 'cancel'],
           },
+          OR: [
+            {
+              payments: {
+                some: {
+                  status: { equals: 'pending', mode: 'insensitive' },
+                },
+              },
+            },
+            {
+              payments: { none: {} },
+            },
+          ],
         },
       });
-      if (activeOrders === 0) {
+      if (unpaidOrders === 0) {
         return NextResponse.json(
-          { error: 'No orders on this table yet.' },
+          { error: 'No unpaid orders on this table.' },
           { status: 409 }
         );
       }

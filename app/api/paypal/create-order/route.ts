@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
   }
 
   let customerAccountId: string | null = null;
-  if (source === 'online' && restaurantSlug) {
+  if ((source === 'online' || source === 'kiosk') && restaurantSlug) {
     const restaurant = await resolveRestaurantIdBySlug(restaurantSlug);
     if (restaurant) {
       const session = await getCustomerAccountSession(req, {

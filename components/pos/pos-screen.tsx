@@ -162,7 +162,10 @@ import {
   cartLineTitle,
   cartModifierSelectionNames,
 } from '@/lib/cart-line-display';
-import { receiptLinesFromCartLine } from '@/lib/receipt-item-lines';
+import {
+  receiptLinesFromCartLine,
+  receiptLinesFromOrderItem,
+} from '@/lib/receipt-item-lines';
 import { buildKitchenTicketItemRows } from '@/lib/kitchen-ticket-items';
 import { ProductLineDetails } from '@/components/orders/product-line-details';
 import { buildCustomerAttributeGroup } from '@/lib/menu/build-customer-attribute-group';
@@ -5631,6 +5634,102 @@ export function PosScreen({
         loading={tableServiceRequestsLoading}
         onProceed={async (requestId) => {
           await closeTableServiceRequest(requestId);
+        }}
+        onPrintBill={async (request) => {
+          const res = await axios.get<{
+            data?: {
+              tableLabel: string;
+              customerName: string | null;
+              customerPhone: string | null;
+              orderCount: number;
+              orderRefs: string[];
+              ticketNumbers: number[];
+              subtotal: number;
+              serviceChargeAmount: number;
+              taxAmount: number;
+              discountAmount: number;
+              grandTotal: number;
+              orders: Array<{
+                id: string;
+                shortOrderId: string;
+                ticketNumber: number | null;
+                total: number;
+                items: Array<{
+                  name: string;
+                  quantity: number;
+                  unitPrice: number;
+                  lineTotal: number;
+                  modifiers: Array<{
+                    menuItemId?: string | null;
+                    name: string;
+                    groupName: string | null;
+                    unitPrice: number;
+                    quantity: number;
+                  }>;
+                }>;
+              }>;
+            };
+          }>('/api/restaurant/table-orders/bill', {
+            params: { diningTableId: request.diningTableId },
+          });
+          const bill = res.data.data;
+          if (!bill || bill.orderCount === 0) {
+            toast.info(t('pos.sheets.tableRequests.noUnpaidOrders'));
+            return;
+          }
+          const lines: Array<{
+            name: string;
+            qty?: number | null;
+            lineTotal?: number | null;
+          }> = [];
+          bill.orders.forEach((order) => {
+            if (bill.orders.length > 1) {
+              const header =
+                order.ticketNumber != null
+                  ? `Order #${order.shortOrderId} (Token #${order.ticketNumber})`
+                  : `Order #${order.shortOrderId}`;
+              lines.push({ name: header, qty: null, lineTotal: null });
+            }
+            order.items.forEach((item) => {
+              lines.push(
+                ...receiptLinesFromOrderItem({
+                  name: item.name,
+                  quantity: item.quantity,
+                  lineTotal: item.lineTotal,
+                  modifiers: item.modifiers,
+                })
+              );
+            });
+          });
+          const ok = printPosOrderReceipt({
+            orderRef: bill.orderRefs.join(', '),
+            ticketNumber:
+              bill.ticketNumbers.length === 1 ? bill.ticketNumbers[0] : null,
+            brandName: branding.name || 'Restaurant',
+            branchName: selectedBranchName,
+            logoUrl: branding.logoUrl,
+            timeZone: branchTimeZone,
+            orderMode: 'dine-in',
+            paymentMethodLabel: t('pos.sheets.tableOrders.unpaid'),
+            paymentStatusLabel: t('pos.sheets.tableOrders.unpaid').toLowerCase(),
+            hidePaidAndChange: true,
+            documentTitle: 'Customer Bill',
+            tableLabel: bill.tableLabel || request.tableLabel,
+            customerName: bill.customerName,
+            customerPhone: bill.customerPhone,
+            lines,
+            subtotal: bill.subtotal,
+            serviceChargeAmount: bill.serviceChargeAmount,
+            taxAmount: bill.taxAmount,
+            discountAmount: bill.discountAmount,
+            grandTotal: bill.grandTotal,
+            paidAmount: 0,
+            currencyCode: regional.currencyCode,
+            countryCode: regional.countryCode,
+          });
+          if (!ok) {
+            toast.error(t('pos.toasts.couldNotOpenPrintPreview'));
+          }
         }}
       />
 

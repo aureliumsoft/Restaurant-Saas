@@ -573,6 +573,12 @@ export default {
       navOrders: 'Orders',
       navStaff: 'Staff',
       search: 'Search',
+      activeOrders: 'Active orders',
+      recentOrders: 'Recent orders',
+      paid: 'Paid',
+      unpaid: 'Unpaid',
+      payAtCounterNotice:
+        'Your order will proceed after payment at the counter.',
     },
     ticketNumber: 'Ticket Number',
     ticket: 'Ticket',
@@ -3439,6 +3445,10 @@ export default {
           bill: 'Bring bill',
           proceed: 'Proceed',
           proceeding: 'Closing…',
+          printBill: 'Print Bill',
+          printingBill: 'Printing…',
+          printBillFailed: 'Could not print this bill.',
+          noUnpaidOrders: 'No unpaid orders found for this table.',
           closeFailed: 'Could not close this request.',
         },
         tableOrders: {

@@ -194,9 +194,60 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const customerSession = mobileTableQr
+  let customerSession = mobileTableQr
     ? await getCustomerAccountSession(req, { restaurantId: restaurant.id })
     : null;
+
+  if (mobileTableQr && !customerSession) {
+    const intentKey = req.headers.get('x-order-intent-key')?.trim() ?? '';
+    if (
+      /^(paypal|stripe|jazzcash|easypaisa)_order_intent:[a-zA-Z0-9_-]+$/.test(
+        intentKey
+      )
+    ) {
+      const intentRow = await db.platformSetting.findUnique({
+        where: { key: intentKey },
+        select: { value: true },
+      });
+      if (intentRow) {
+        try {
+          const parsedIntent = JSON.parse(intentRow.value) as {
+            status?: string;
+            endpoint?: string;
+            customerAccountId?: string | null;
+            payload?: { restaurantSlug?: string };
+          };
+          if (
+            parsedIntent.status === 'creating' &&
+            parsedIntent.endpoint === '/api/kiosk/orders' &&
+            parsedIntent.payload?.restaurantSlug?.trim() === slug &&
+            typeof parsedIntent.customerAccountId === 'string' &&
+            parsedIntent.customerAccountId.trim()
+          ) {
+            const acct = await db.customerAccount.findFirst({
+              where: {
+                id: parsedIntent.customerAccountId.trim(),
+                restaurantId: restaurant.id,
+              },
+              select: { id: true, email: true, name: true, phone: true },
+            });
+            if (acct) {
+              customerSession = {
+                sessionId: `intent:${intentKey}`,
+                accountId: acct.id,
+                restaurantId: restaurant.id,
+                email: acct.email,
+                name: acct.name,
+                phone: acct.phone,
+              };
+            }
+          }
+        } catch {
+          // ignore malformed intent row
+        }
+      }
+    }
+  }
 
   if (mobileTableQr && !customerSession) {
     return NextResponse.json(

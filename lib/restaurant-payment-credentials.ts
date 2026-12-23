@@ -526,6 +526,23 @@ export async function getRestaurantStripeRuntimeConfigBySlug(
   };
 }
 
+export async function getRestaurantStripeRuntimeConfigByRestaurantId(
+  restaurantId: string
+): Promise<RestaurantStripeRuntimeConfig | null> {
+  const row = await db.restaurantStripeCredentials.findUnique({
+    where: { restaurantId },
+  });
+  if (!isRestaurantStripeCredentialsReady(row)) return null;
+  return toRestaurantStripeRuntimeConfig({
+    publishableKey: row!.publishableKey,
+    secretKey: decryptSecret(row!.secretKeyEnc),
+    webhookSecret: row!.webhookSecretEnc
+      ? decryptSecret(row!.webhookSecretEnc)
+      : null,
+    mode: row!.mode,
+  });
+}
+
 export async function getRestaurantBizumRuntimeConfigBySlug(
   slug: string
 ): Promise<{
@@ -578,23 +595,6 @@ export async function getRestaurantBizumRuntimeConfigByRestaurantId(
     return null;
   }
   return toRestaurantBizumRuntimeConfig(restaurant.bizumCredentials!);
-}
-
-export async function getRestaurantStripeRuntimeConfigByRestaurantId(
-  restaurantId: string
-): Promise<RestaurantStripeRuntimeConfig | null> {
-  const row = await db.restaurantStripeCredentials.findUnique({
-    where: { restaurantId },
-  });
-  if (!isRestaurantStripeCredentialsReady(row)) return null;
-  return toRestaurantStripeRuntimeConfig({
-    publishableKey: row!.publishableKey,
-    secretKey: decryptSecret(row!.secretKeyEnc),
-    webhookSecret: row!.webhookSecretEnc
-      ? decryptSecret(row!.webhookSecretEnc)
-      : null,
-    mode: row!.mode,
-  });
 }
 
 export async function getRestaurantJazzCashRuntimeConfigBySlug(

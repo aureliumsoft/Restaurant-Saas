@@ -578,6 +578,12 @@ export default {
       navOrders: 'Pedidos',
       navStaff: 'Personal',
       search: 'Buscar',
+      activeOrders: 'Pedidos activos',
+      recentOrders: 'Pedidos recientes',
+      paid: 'Pagado',
+      unpaid: 'Pendiente',
+      payAtCounterNotice:
+        'Tu pedido se procesará después de realizar el pago en caja.',
     },
     ticket: 'Ticket',
     loading: 'Cargando…',
@@ -3496,6 +3502,10 @@ export default {
           bill: 'Traer cuenta',
           proceed: 'Continuar',
           proceeding: 'Cerrando…',
+          printBill: 'Imprimir cuenta',
+          printingBill: 'Imprimiendo…',
+          printBillFailed: 'No se pudo imprimir la cuenta.',
+          noUnpaidOrders: 'No hay pedidos pendientes para esta mesa.',
           closeFailed: 'No se pudo cerrar esta solicitud.',
         },
         tableOrders: {

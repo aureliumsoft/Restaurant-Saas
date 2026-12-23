@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Bell, Loader2, Receipt } from 'lucide-react';
+import { Bell, Loader2, Printer, Receipt } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 
@@ -23,6 +23,7 @@ type Props = {
   requests: TableServiceRequestRow[];
   loading?: boolean;
   onProceed: (requestId: string) => Promise<void>;
+  onPrintBill: (request: TableServiceRequestRow) => Promise<void>;
 };
 
 function formatRequestTime(iso: string, locale: string) {
@@ -40,6 +41,7 @@ export function PosTableRequestsSheet({
   requests,
   loading,
   onProceed,
+  onPrintBill,
 }: Props) {
   const { t, i18n } = useTranslation();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -51,6 +53,19 @@ export function PosTableRequestsSheet({
     } catch (error) {
       toast.error(
         apiErrorMessage(error, t('pos.sheets.tableRequests.closeFailed'))
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const printBill = async (request: TableServiceRequestRow) => {
+    setBusyId(request.id);
+    try {
+      await onPrintBill(request);
+    } catch (error) {
+      toast.error(
+        apiErrorMessage(error, t('pos.sheets.tableRequests.printBillFailed'))
       );
     } finally {
       setBusyId(null);
@@ -122,19 +137,37 @@ export function PosTableRequestsSheet({
                           )}
                         </p>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busyId === request.id}
-                        onClick={() => void proceed(request.id)}
-                      >
-                        {busyId === request.id ? (
-                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                        ) : null}
-                        {busyId === request.id
-                          ? t('pos.sheets.tableRequests.proceeding')
-                          : t('pos.sheets.tableRequests.proceed')}
-                      </Button>
+                      {isBill ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busyId === request.id}
+                          onClick={() => void printBill(request)}
+                        >
+                          {busyId === request.id ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Printer className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {busyId === request.id
+                            ? t('pos.sheets.tableRequests.printingBill')
+                            : t('pos.sheets.tableRequests.printBill')}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busyId === request.id}
+                          onClick={() => void proceed(request.id)}
+                        >
+                          {busyId === request.id ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          {busyId === request.id
+                            ? t('pos.sheets.tableRequests.proceeding')
+                            : t('pos.sheets.tableRequests.proceed')}
+                        </Button>
+                      )}
                     </div>
                   </li>
                 );

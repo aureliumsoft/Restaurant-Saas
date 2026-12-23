@@ -187,13 +187,12 @@ export async function GET(req: NextRequest) {
     });
 
     const activeOrders = orderRows.filter((o) => o.displayStatus !== 'canceled');
-    const billTotal = activeOrders.reduce((sum, o) => sum + o.total, 0);
-    const unpaidTotal = activeOrders
-      .filter((o) => {
-        const s = String(o.paymentStatus).toLowerCase();
-        return s === 'pending' || s === 'pedding';
-      })
-      .reduce((sum, o) => sum + o.total, 0);
+    const unpaidOrders = activeOrders.filter((o) => {
+      const s = String(o.paymentStatus).trim().toLowerCase();
+      return s === 'pending' || s === 'pedding' || s === '';
+    });
+    const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + o.total, 0);
+    const billTotal = unpaidTotal;
 
     const staffRequestOpen = requests.some((r) => r.type === 'SERVICE');
     const billRequestOpen = requests.some((r) => r.type === 'BILL');

@@ -955,7 +955,7 @@ export function KioskItemFlow({
         <div className="kiosk-pick-layout min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
-              <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start">
+              <div className="kiosk-pick-product-header mb-5 flex gap-4">
                 <div className="w-full max-w-[560px] shrink-0 overflow-hidden rounded-lg border border-[#e2e8f0] bg-white p-3 shadow-sm">
                   <LazyMenuProductImage
                     src={productImageUrl}

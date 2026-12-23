@@ -43,6 +43,10 @@ import {
   type SelectedProductVariation,
 } from '@/components/order/product-customize-dialog';
 import type { PersonalizeGroup } from '@/components/order/personalize-options-section';
+import { EasypaisaCheckoutButton } from '@/components/payments/easypaisa-checkout-button';
+import { JazzCashCheckoutButton } from '@/components/payments/jazzcash-checkout-button';
+import { PayPalCheckoutButtons } from '@/components/payments/paypal-checkout-buttons';
+import { StripeCheckoutButton } from '@/components/payments/stripe-checkout-button';
 import { Button } from '@/components/ui/button';
 import { useProgressiveCustomerMenu } from '@/hooks/use-progressive-customer-menu';
 import { useRestaurantRegional } from '@/hooks/use-restaurant-regional';
@@ -281,6 +285,42 @@ function statusLabel(
   }
 }
 
+function statusBadgeClass(status: TableOrderDisplayStatus): string {
+  switch (status) {
+    case 'held':
+      return 'bg-amber-100 text-amber-800';
+    case 'preparing':
+      return 'bg-sky-100 text-sky-800';
+    case 'ready':
+      return 'bg-emerald-100 text-emerald-800';
+    case 'served':
+      return 'bg-slate-200 text-slate-700';
+    case 'canceled':
+      return 'bg-rose-100 text-rose-700';
+    default:
+      return 'bg-white text-[#111111]';
+  }
+}
+
+function isOrderPaid(order: SessionOrder): boolean {
+  const s = String(order.paymentStatus ?? '').trim().toLowerCase();
+  return s === 'completed' || s === 'paid';
+}
+
+function isOrderUnpaid(order: SessionOrder): boolean {
+  if (order.displayStatus === 'canceled') return false;
+  const s = String(order.paymentStatus ?? '').trim().toLowerCase();
+  return s === 'pending' || s === 'pedding' || s === '';
+}
+
+function isOrderInRecentSection(order: SessionOrder): boolean {
+  return (
+    order.displayStatus === 'served' ||
+    order.displayStatus === 'canceled' ||
+    isOrderPaid(order)
+  );
+}
+
 export function QrOrderApp({
   slug,
   restaurantName,
@@ -301,7 +341,7 @@ export function QrOrderApp({
   const sessionPending = !accountSlug || accountLoading;
   const tRef = useRef(t);
   tRef.current = t;
-  const { formatMoney } = useRestaurantRegional(slug);
+  const { formatMoney, regional } = useRestaurantRegional(slug);
   const cartKey = qrOrderCartStorageKey(slug, branchId, tableId || 'none');
   const cartBarRef = useRef<HTMLDivElement | null>(null);
   const cartFlyTargetRef = useRef<HTMLButtonElement | null>(null);
@@ -326,6 +366,20 @@ export function QrOrderApp({
   const customizeLoadTokenRef = useRef(0);
   const [placing, setPlacing] = useState(false);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [lastOrderCounterPay, setLastOrderCounterPay] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<{
+    provider: 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
+    ready: boolean;
+    currencyCode?: string;
+    wallets?: {
+      jazzcash?: { ready: true };
+      easypaisa?: { ready: true };
+    };
+  } | null>(null);
+  const [paymentConfigLoading, setPaymentConfigLoading] = useState(false);
+  const [paymentConfigLoaded, setPaymentConfigLoaded] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const paymentReturnHandledRef = useRef(false);
   const [sendingStaff, setSendingStaff] = useState(false);
   const [sendingBill, setSendingBill] = useState(false);
   const [staffSubmitted, setStaffSubmitted] = useState(false);
@@ -523,6 +577,178 @@ export function QrOrderApp({
     }
     void loadSession();
   }, [account, sessionPending, loadSession, tableId]);
+
+  const payBeforeKitchen = session?.dineInPaymentTiming === 'BEFORE_KITCHEN';
+  const hasPayPal = Boolean(
+    paymentConfig?.ready && paymentConfig.provider === 'PAYPAL'
+  );
+  const hasStripe = Boolean(
+    paymentConfig?.ready && paymentConfig.provider === 'STRIPE'
+  );
+  const hasWallets = Boolean(
+    paymentConfig?.ready &&
+      paymentConfig.provider === 'WALLETS' &&
+      (paymentConfig.wallets?.jazzcash?.ready ||
+        paymentConfig.wallets?.easypaisa?.ready)
+  );
+  const hasOnlinePayment = hasPayPal || hasStripe || hasWallets;
+  const tableBasePath = useMemo(
+    () =>
+      qrOrderTableDeepLink(slug, branchId, tableId, {
+        branchUrlId,
+        tableUrlId,
+      }),
+    [slug, branchId, tableId, branchUrlId, tableUrlId]
+  );
+
+  useEffect(() => {
+    if (!slug || !payBeforeKitchen || paymentConfigLoaded) return;
+    let cancelled = false;
+    setPaymentConfigLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/customer/payment-config?restaurantSlug=${encodeURIComponent(slug)}`,
+          { cache: 'no-store' }
+        );
+        const body = (await res.json().catch(() => ({}))) as {
+          data?: {
+            provider?: 'NONE' | 'PAYPAL' | 'STRIPE' | 'WALLETS';
+            ready?: boolean;
+            currencyCode?: string;
+            wallets?: {
+              jazzcash?: { ready: true };
+              easypaisa?: { ready: true };
+            };
+          };
+        };
+        if (!cancelled) {
+          setPaymentConfig(
+            body.data
+              ? {
+                  provider: body.data.provider ?? 'NONE',
+                  ready: body.data.ready === true,
+                  currencyCode: body.data.currencyCode,
+                  wallets: body.data.wallets,
+                }
+              : { provider: 'NONE', ready: false }
+          );
+          setPaymentConfigLoaded(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setPaymentConfig({ provider: 'NONE', ready: false });
+          setPaymentConfigLoaded(true);
+        }
+      } finally {
+        if (!cancelled) setPaymentConfigLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, payBeforeKitchen, paymentConfigLoaded]);
+
+  useEffect(() => {
+    if (!signedIn || !tableId || paymentReturnHandledRef.current) return;
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const sessionId = url.searchParams.get('session_id')?.trim() || '';
+    const provider = url.searchParams.get('paymentProvider')?.trim() || '';
+    const returnedOrderId = url.searchParams.get('orderId')?.trim() || '';
+    const paymentError = url.searchParams.get('paymentError')?.trim() || '';
+    const paymentCancelled =
+      url.searchParams.get('paymentCancelled')?.trim() === '1';
+
+    if (
+      !sessionId &&
+      !provider &&
+      !returnedOrderId &&
+      !paymentError &&
+      !paymentCancelled
+    ) {
+      return;
+    }
+
+    paymentReturnHandledRef.current = true;
+    const cleanUrl = () => {
+      url.searchParams.delete('session_id');
+      url.searchParams.delete('paymentProvider');
+      url.searchParams.delete('orderId');
+      url.searchParams.delete('ticket');
+      url.searchParams.delete('restaurantSlug');
+      url.searchParams.delete('paymentError');
+      url.searchParams.delete('paymentCancelled');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    };
+
+    if (paymentCancelled) {
+      cleanUrl();
+      landingRef.current = 'cart';
+      setScreen('cart');
+      toast.info(tRef.current('paymentCancelled'));
+      return;
+    }
+
+    if (paymentError) {
+      cleanUrl();
+      landingRef.current = 'cart';
+      setScreen('cart');
+      toast.error(paymentError);
+      return;
+    }
+
+    if (provider === 'wallet' && returnedOrderId) {
+      cleanUrl();
+      persistCart([]);
+      setLastOrderId(returnedOrderId);
+      setLastOrderCounterPay(false);
+      landingRef.current = 'success';
+      setScreen('success');
+      toast.success(tRef.current('paymentReceivedOrderPlaced'));
+      void loadSession();
+      return;
+    }
+
+    if (sessionId) {
+      setVerifyingPayment(true);
+      landingRef.current = 'cart';
+      setScreen('cart');
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/stripe/verify-order-session?session_id=${encodeURIComponent(
+              sessionId
+            )}&restaurantSlug=${encodeURIComponent(slug)}`,
+            { cache: 'no-store' }
+          );
+          const body = (await res.json().catch(() => ({}))) as {
+            paid?: boolean;
+            shortOrderId?: string;
+            orderId?: string;
+            error?: string;
+          };
+          cleanUrl();
+          if (res.ok && body.paid) {
+            persistCart([]);
+            setLastOrderId(body.shortOrderId ?? body.orderId ?? null);
+            setLastOrderCounterPay(false);
+            landingRef.current = 'success';
+            setScreen('success');
+            toast.success(tRef.current('paymentReceivedOrderPlaced'));
+            void loadSession();
+          } else {
+            toast.error(body.error || tRef.current('paymentFailed'));
+          }
+        } catch {
+          cleanUrl();
+          toast.error(tRef.current('paymentFailed'));
+        } finally {
+          setVerifyingPayment(false);
+        }
+      })();
+    }
+  }, [signedIn, tableId, slug, persistCart, loadSession]);
 
   useEffect(() => {
     if (!tableId || !account || accessError) return;
@@ -840,6 +1066,33 @@ export function QrOrderApp({
     return overlayLiveCatalogPrices(built, priceById);
   }, [customizeProduct, products, slug, uiLang]);
 
+  const buildPaidQrOrderPayload = (
+    paymentMethod: 'PayPal' | 'Stripe' | 'JazzCash' | 'Easypaisa'
+  ) => {
+    if (!account || cart.length === 0) return null;
+    return {
+      restaurantSlug: slug,
+      branchId,
+      fulfillment: 'dine_in' as const,
+      tableId,
+      lines: cart.map((line) => ({
+        menuItemId: line.menuItemId,
+        quantity: line.quantity,
+        unitPrice: cartLineUnitTotal(line),
+        productName: line.productName,
+        variationId: line.variationId,
+        modifiers: line.modifiers,
+      })),
+      subtotal: cartSubtotal,
+      total: cartGrandTotal,
+      customerName: account.name.trim() || undefined,
+      customerEmail: account.email.trim() || undefined,
+      mobileTableQr: true,
+      paymentStatus: 'completed' as const,
+      paymentMethod,
+    };
+  };
+
   const placeOrder = async () => {
     if (!account) {
       toast.warn(t('signInGoogleBeforeOrder'));
@@ -875,6 +1128,7 @@ export function QrOrderApp({
       }
       persistCart([]);
       setLastOrderId(result.data.shortOrderId ?? result.data.orderId);
+      setLastOrderCounterPay(payBeforeKitchen && !hasOnlinePayment);
       setScreen('success');
       void loadSession();
     } catch (error: unknown) {
@@ -925,9 +1179,69 @@ export function QrOrderApp({
     }
   };
 
-  const activeOrders = (session?.orders ?? []).filter(
-    (order) => order.displayStatus !== 'canceled'
+  const allOrders = session?.orders ?? [];
+  const inProgressOrders = allOrders.filter(
+    (order) => !isOrderInRecentSection(order)
   );
+  const recentOrders = allOrders.filter((order) =>
+    isOrderInRecentSection(order)
+  );
+  const unpaidOrders = allOrders.filter((order) => isOrderUnpaid(order));
+  const unpaidBillTotal = unpaidOrders.reduce(
+    (sum, order) => sum + order.total,
+    0
+  );
+  const renderOrderCard = (order: SessionOrder) => {
+    const paid = isOrderPaid(order);
+    const canceled = order.displayStatus === 'canceled';
+    return (
+      <div
+        key={order.id}
+        className="overflow-hidden rounded-[1.8rem] bg-[#f6f6f4] p-4 ring-1 ring-[#ecece8]"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="rounded-full bg-white px-3 py-1.5">
+            <p className="text-sm font-semibold">#{order.shortOrderId}</p>
+            <p className="text-[11px] text-[#6b7280]">
+              {order.itemCount} {t('kiosk.tableHub.items')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <span
+              className={cn(
+                'rounded-full px-3 py-1 text-xs font-semibold',
+                statusBadgeClass(order.displayStatus)
+              )}
+            >
+              {statusLabel(order.displayStatus, t)}
+            </span>
+            {!canceled ? (
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-xs font-semibold',
+                  paid
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800'
+                )}
+              >
+                {paid ? t('qrOrder.paid') : t('qrOrder.unpaid')}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <ul className="mt-4 space-y-1 rounded-[1.2rem] bg-white/90 px-3 py-3 text-sm text-[#3f3f46]">
+          {order.items.map((item, index) => (
+            <li key={`${order.id}-${index}`}>
+              {item.quantity}× {item.name}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-right text-sm font-bold">
+          {formatMoney(order.total)}
+        </p>
+      </div>
+    );
+  };
   const showInnerHeader =
     activeScreen === 'cart' ||
     activeScreen === 'track' ||
@@ -1531,59 +1845,197 @@ export function QrOrderApp({
                 <span>{t('totalDue')}</span>
                 <span>{formatMoney(cartGrandTotal)}</span>
               </div>
-              <p className="text-xs text-[#64748b]">{t('tableQrCashOnlyHint')}</p>
+              <p className="text-xs text-[#64748b]">
+                {payBeforeKitchen
+                  ? hasOnlinePayment
+                    ? t('kiosk.tableHub.payBeforeHint')
+                    : t('qrOrder.payAtCounterNotice')
+                  : t('tableQrCashOnlyHint')}
+              </p>
             </div>
-            <Button
-              type="button"
-              className="mt-4 h-12 w-full rounded-2xl"
-              disabled={placing || cart.length === 0}
-              onClick={() => void placeOrder()}
-            >
-              {placing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {t('qrOrder.placeOrder')}
-            </Button>
+            {payBeforeKitchen && (paymentConfigLoading || verifyingPayment) ? (
+              <div className="mt-4 flex items-center justify-center rounded-2xl border border-[#e2e8f0] bg-white py-5">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              </div>
+            ) : payBeforeKitchen && hasOnlinePayment && cart.length > 0 ? (
+              <div className="mt-4 space-y-2">
+                {hasPayPal ? (
+                  <PayPalCheckoutButtons
+                    amount={cartGrandTotal}
+                    currency={
+                      paymentConfig?.currencyCode ?? regional.currencyCode
+                    }
+                    restaurantSlug={slug}
+                    title={`Table QR order`}
+                    source="kiosk"
+                    endpoint="/api/kiosk/orders"
+                    payload={buildPaidQrOrderPayload('PayPal')}
+                    metadata={{
+                      source: 'kiosk',
+                      restaurantSlug: slug,
+                      tableId,
+                      branchId,
+                    }}
+                    disabled={placing}
+                    onProcessingChange={setPlacing}
+                    onApproved={async ({ capture }) => {
+                      const ref =
+                        capture.shortOrderId ?? capture.orderId ?? null;
+                      persistCart([]);
+                      setLastOrderId(ref);
+                      setLastOrderCounterPay(false);
+                      setScreen('success');
+                      toast.success(t('paymentReceivedOrderPlaced'));
+                      void loadSession();
+                    }}
+                    onError={(msg) => toast.error(msg)}
+                    onCancel={() => toast.info(t('paymentCancelled'))}
+                  />
+                ) : null}
+                {hasStripe ? (
+                  <StripeCheckoutButton
+                    amount={cartGrandTotal}
+                    currency={
+                      paymentConfig?.currencyCode ?? regional.currencyCode
+                    }
+                    restaurantSlug={slug}
+                    title={`Table QR order`}
+                    source="kiosk"
+                    endpoint="/api/kiosk/orders"
+                    payload={buildPaidQrOrderPayload('Stripe')}
+                    metadata={{
+                      source: 'kiosk',
+                      restaurantSlug: slug,
+                      tableId,
+                      branchId,
+                    }}
+                    successPath={`${tableBasePath}?paymentProvider=stripe&session_id={CHECKOUT_SESSION_ID}`}
+                    cancelPath={`${tableBasePath}?paymentCancelled=1`}
+                    disabled={placing}
+                    onProcessingChange={setPlacing}
+                    onError={(msg) => toast.error(msg)}
+                  />
+                ) : null}
+                {hasWallets ? (
+                  <div className="flex flex-col gap-2">
+                    {paymentConfig?.wallets?.jazzcash?.ready ? (
+                      <JazzCashCheckoutButton
+                        amount={cartGrandTotal}
+                        currency={
+                          paymentConfig?.currencyCode ?? regional.currencyCode
+                        }
+                        restaurantSlug={slug}
+                        title={`Table QR order`}
+                        source="kiosk"
+                        endpoint="/api/kiosk/orders"
+                        payload={buildPaidQrOrderPayload('JazzCash')}
+                        metadata={{
+                          source: 'kiosk',
+                          restaurantSlug: slug,
+                          tableId,
+                          branchId,
+                        }}
+                        successPath={`${tableBasePath}?paymentProvider=wallet`}
+                        cancelPath={`${tableBasePath}?paymentCancelled=1`}
+                        disabled={placing}
+                        onProcessingChange={setPlacing}
+                        onError={(msg) => toast.error(msg)}
+                      />
+                    ) : null}
+                    {paymentConfig?.wallets?.easypaisa?.ready ? (
+                      <EasypaisaCheckoutButton
+                        amount={cartGrandTotal}
+                        currency={
+                          paymentConfig?.currencyCode ?? regional.currencyCode
+                        }
+                        restaurantSlug={slug}
+                        title={`Table QR order`}
+                        source="kiosk"
+                        endpoint="/api/kiosk/orders"
+                        payload={buildPaidQrOrderPayload('Easypaisa')}
+                        metadata={{
+                          source: 'kiosk',
+                          restaurantSlug: slug,
+                          tableId,
+                          branchId,
+                        }}
+                        successPath={`${tableBasePath}?paymentProvider=wallet`}
+                        cancelPath={`${tableBasePath}?paymentCancelled=1`}
+                        disabled={placing}
+                        onProcessingChange={setPlacing}
+                        onError={(msg) => toast.error(msg)}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                {payBeforeKitchen && !hasOnlinePayment && cart.length > 0 ? (
+                  <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                    {t('qrOrder.payAtCounterNotice')}
+                  </p>
+                ) : null}
+                <Button
+                  type="button"
+                  className="mt-4 h-12 w-full rounded-2xl"
+                  disabled={placing || cart.length === 0}
+                  onClick={() => void placeOrder()}
+                >
+                  {placing ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
+                  {t('qrOrder.placeOrder')}
+                </Button>
+              </>
+            )}
           </motion.div>
         ) : null}
 
         {activeScreen === 'track' ? (
           <motion.div
             key="track"
-            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto py-4"
+            className="qr-order-screen-pad qr-order-nav-pad min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto py-4"
             {...PAGE_MOTION}
           >
-            {activeOrders.length === 0 ? (
+            {allOrders.length === 0 ? (
               <p className="rounded-[1.6rem] border border-dashed border-[#ecece8] bg-[#f7f7f5] p-6 text-center text-sm text-[#6b7280]">
                 {t('kiosk.tableHub.noOrders')}
               </p>
             ) : (
-              activeOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="overflow-hidden rounded-[1.8rem] bg-[#f6f6f4] p-4 ring-1 ring-[#ecece8]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="rounded-full bg-white px-3 py-1.5">
-                      <p className="text-sm font-semibold">#{order.shortOrderId}</p>
-                      <p className="text-[11px] text-[#6b7280]">
-                        {order.itemCount} {t('kiosk.tableHub.items')}
-                      </p>
+              <>
+                {inProgressOrders.length > 0 ? (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-sm font-bold text-[#111111]">
+                        {t('qrOrder.activeOrders')}
+                      </h2>
+                      <span className="rounded-full bg-[#f3f3f1] px-2.5 py-0.5 text-xs font-semibold text-[#52525b]">
+                        {inProgressOrders.length}
+                      </span>
                     </div>
-                    <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold">
-                      {statusLabel(order.displayStatus, t)}
-                    </span>
-                  </div>
-                  <ul className="mt-4 space-y-1 rounded-[1.2rem] bg-white/90 px-3 py-3 text-sm text-[#3f3f46]">
-                    {order.items.map((item, index) => (
-                      <li key={`${order.id}-${index}`}>
-                        {item.quantity}× {item.name}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-3 text-right text-sm font-bold">
-                    {formatMoney(order.total)}
-                  </p>
-                </div>
-              ))
+                    <div className="space-y-3">
+                      {inProgressOrders.map(renderOrderCard)}
+                    </div>
+                  </section>
+                ) : null}
+
+                {recentOrders.length > 0 ? (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-sm font-bold text-[#111111]">
+                        {t('qrOrder.recentOrders')}
+                      </h2>
+                      <span className="rounded-full bg-[#f3f3f1] px-2.5 py-0.5 text-xs font-semibold text-[#52525b]">
+                        {recentOrders.length}
+                      </span>
+                    </div>
+                    <div className="space-y-3">
+                      {recentOrders.map(renderOrderCard)}
+                    </div>
+                  </section>
+                ) : null}
+              </>
             )}
           </motion.div>
         ) : null}
@@ -1646,7 +2098,7 @@ export function QrOrderApp({
             <button
               type="button"
               disabled={
-                sendingBill || billFlash || activeOrders.length === 0
+                sendingBill || billFlash || unpaidOrders.length === 0
               }
               onClick={() => void sendRequest('BILL')}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-60"
@@ -1664,13 +2116,15 @@ export function QrOrderApp({
                   ? t('kiosk.tableHub.billRequest')
                   : t('kiosk.tableHub.requestBill')}
             </button>
-            {activeOrders.length === 0 ? (
+            {unpaidOrders.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-[#e2e8f0] bg-white p-6 text-center text-sm text-[#64748b]">
-                {t('kiosk.tableHub.billEmpty')}
+                {allOrders.length > 0
+                  ? t('kiosk.tableHub.billNothingDue')
+                  : t('kiosk.tableHub.billEmpty')}
               </p>
             ) : (
               <>
-                {activeOrders.map((order) => (
+                {unpaidOrders.map((order) => (
                   <div
                     key={order.id}
                     className="rounded-2xl border border-[#e2e8f0] bg-white p-4"
@@ -1702,7 +2156,7 @@ export function QrOrderApp({
                   <div className="flex justify-between text-sm text-[#64748b]">
                     <span>{t('kiosk.tableHub.billTotal')}</span>
                     <span className="text-lg font-bold text-[#0f172a]">
-                      {formatMoney(session?.billTotal ?? 0)}
+                      {formatMoney(unpaidBillTotal)}
                     </span>
                   </div>
                 </div>
@@ -1727,6 +2181,11 @@ export function QrOrderApp({
             <h1 className="text-2xl font-bold">{t('qrOrder.orderPlaced')}</h1>
             {lastOrderId ? (
               <p className="text-sm text-[#64748b]">#{lastOrderId}</p>
+            ) : null}
+            {lastOrderCounterPay ? (
+              <div className="w-full max-w-xs rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+                {t('qrOrder.payAtCounterNotice')}
+              </div>
             ) : null}
             <Button
               type="button"

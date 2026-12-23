@@ -16,8 +16,6 @@ export function usePlayOnNewIds(
   const knownRef = useRef<Set<string> | null>(null);
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
 
   useEffect(() => {
     knownRef.current = null;
@@ -27,7 +25,7 @@ export function usePlayOnNewIds(
   const idsKey = ids == null ? null : ids.join('\0');
 
   useEffect(() => {
-    if (!enabledRef.current) {
+    if (!enabled) {
       knownRef.current = null;
       return;
     }
@@ -50,5 +48,5 @@ export function usePlayOnNewIds(
     knownRef.current = next;
     if (arrived) onNewRef.current();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- idsKey tracks content
-  }, [idsKey]);
+  }, [idsKey, enabled]);
 }
